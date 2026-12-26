@@ -211,6 +211,30 @@ public partial class Terminal
         return new{data=new{attributes=new{ohlcv_list=bars}}};
     }
 
+    static void CheckMarketFields(Replay replay)
+    {
+        var valid = JsonSerializer.Serialize(replay.CollectionResponse());
+        void Reject(string field, string replacement)
+        {
+            var text = valid.Replace(field, replacement, StringComparison.Ordinal);
+            if (text == valid) throw new InvalidOperationException("missing market fixture field");
+            try
+            {
+                PublicData.ParseCollection(System.Text.Encoding.UTF8.GetBytes(text), CancellationToken.None);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or JsonException) { return; }
+            throw new InvalidOperationException("accepted malformed market data");
+        }
+        Reject("\"bid\":\"0.12\",", "");
+        Reject("\"rank\":42,", "");
+        Reject("\"supply\":7", "\"supply\":7,\"supply\":7");
+        Reject("\"listingId\":42", "\"listingId\":42,\"listingId\":42");
+        Reject("\"Skin\":\"Blue\"", "\"Skin\":\"Blue\",\"Skin\":\"Red\"");
+        Reject("\"Lineage\":\"Noir\"", "\"Lineage\":null");
+        Reject("\"purged\":false", "\"purged\":null");
+        Reject("\"tokens\":[", "\"tokens\":[null,");
+    }
+
     internal static async Task Test()
     {
         var replay=new Replay();
@@ -458,6 +482,7 @@ public partial class Terminal
             Page(8);
             await app.TestPortfolio(replay, Check);
             Page(6);
+            CheckMarketFields(replay);
             Check(app.PoolSwap.Visibility == System.Windows.Visibility.Collapsed && app.PoolInput.Text == "", "clear previous quote");
             int beforeBook = replay.Seen.Count;
             Check(!app.Checkout.IsEnabled && !app.LoadArt.IsEnabled, "empty collection");

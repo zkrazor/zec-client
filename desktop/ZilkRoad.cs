@@ -9,6 +9,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
@@ -58,15 +59,45 @@ sealed partial class PublicData
     const int MaxBook = 6 * 1024 * 1024;
     const int MaxItems = 20000;
 
-    static long? Price(JsonElement row, string key)
+    // Read only display and listing data. A full JSON document also indexes
+    // every unused property for thousands of items.
+    sealed record MarketBook(DateTimeOffset At, int Supply, int Minted, int Purged, MarketItem[] Tokens);
+    sealed class MarketItem
     {
-        if (row.GetProperty(key).GetString() is not string s) return null;
-        return InvoiceTerms.ParseAmount(s);
+        public required int Id { get; init; }
+        public required bool Purged { get; init; }
+        // Purged items may omit all remaining fields. Missing and null differ for live items.
+        public int? Rank { get; init; } = 0;
+        public bool? Listed { get; init; }
+        public bool? Auction { get; init; }
+        public bool? Buying { get; init; }
+        public string? Ask { get; init; } = "";
+        public string? Bid { get; init; } = "";
+        public string? Last { get; init; } = "";
+        public long? ListingId { get; init; }
+        public DateTimeOffset? ListedAt { get; init; }
+        public MarketTraits? Traits { get; init; }
     }
 
-    static string Trait(JsonElement traits, string key)
+    sealed class MarketTraits
     {
-        var text = traits.GetProperty(key).GetString();
+        [JsonPropertyName("Lineage")] public required string Lineage { get; init; }
+        [JsonPropertyName("Skin")] public required string Skin { get; init; }
+        [JsonPropertyName("Eyes")] public required string Eyes { get; init; }
+        [JsonPropertyName("Head")] public required string Head { get; init; }
+        [JsonPropertyName("Accessory")] public required string Accessory { get; init; }
+    }
+
+    static readonly JsonSerializerOptions CollectionOptions = new()
+    {
+        AllowDuplicateProperties = false, MaxDepth = 10, PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        RespectRequiredConstructorParameters = true, RespectNullableAnnotations = true
+    };
+
+    static long? Price(string? text) => text == null ? null : InvoiceTerms.ParseAmount(text);
+
+    static string Trait(string text)
+    {
         if (text is not { Length: > 0 and <= 32 } || text.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not (' ' or '-')))
             throw new InvalidDataException();
         return text;
@@ -74,39 +105,32 @@ sealed partial class PublicData
 
     internal static CollectionBook ParseCollection(ReadOnlyMemory<byte> bytes, CancellationToken token)
     {
-        using var doc = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 10, AllowDuplicateProperties = false });
-        var root = doc.RootElement;
-        var at = root.GetProperty("at").GetDateTimeOffset();
-        var rows = root.GetProperty("tokens");
-        int count = rows.GetArrayLength(), supply = root.GetProperty("supply").GetInt32();
-        if (count is < 1 or > MaxItems || count != root.GetProperty("minted").GetInt32() ||
-            supply < 1 || supply > count || count - supply != root.GetProperty("purged").GetInt32())
+        token.ThrowIfCancellationRequested();
+        var page = JsonSerializer.Deserialize<MarketBook>(bytes.Span, CollectionOptions) ?? throw new InvalidDataException();
+        int count = page.Tokens.Length, supply = page.Supply;
+        var at = page.At;
+        if (count is < 1 or > MaxItems || count != page.Minted ||
+            supply < 1 || supply > count || count - supply != page.Purged)
             throw new InvalidDataException();
         var ids = new HashSet<int>(count);
         var items = new List<Collectible>(supply);
         int listed = 0;
-        foreach (var row in rows.EnumerateArray())
+        foreach (var row in page.Tokens)
         {
             token.ThrowIfCancellationRequested();
-            int id = row.GetProperty("id").GetInt32();
-            if (id is < 1 or > 999999 || !ids.Add(id)) throw new InvalidDataException();
-            if (row.GetProperty("purged").GetBoolean()) continue;
-            var rankField = row.GetProperty("rank");
-            int? rank = rankField.ValueKind == JsonValueKind.Null ? null : rankField.GetInt32();
-            var ask = Price(row, "ask");
-            bool sale = row.GetProperty("listed").GetBoolean();
-            long? listing = sale ? row.GetProperty("listingId").GetInt64() : null;
-            if (rank is <= 0 or > MaxItems || listing is <= 0 || sale != ask.HasValue)
+            if (row == null || row.Id is < 1 or > 999999 || !ids.Add(row.Id)) throw new InvalidDataException();
+            if (row.Purged) continue;
+            var ask = Price(row.Ask);
+            if (row.Listed is not bool sale || sale != ask.HasValue || sale && row.ListingId is null or <= 0 ||
+                row.Rank is <= 0 or > MaxItems || row.Traits is not { } traits ||
+                row.Auction is not bool auction || row.Buying is not bool pending)
                 throw new InvalidDataException();
-            var traits = row.GetProperty("traits");
-            string lineage = Trait(traits, "Lineage");
-            string attributes = $"{lineage}   /   {Trait(traits, "Skin")}   /   {Trait(traits, "Eyes")}\n" +
-                $"{Trait(traits, "Head")}   /   {Trait(traits, "Accessory")}";
-            var item = new Collectible(id, rank, lineage, attributes, listing, ask, Price(row, "bid"),
-                Price(row, "last"), row.GetProperty("auction").GetBoolean(), row.GetProperty("buying").GetBoolean()) {
-                ListedAt = sale && row.TryGetProperty("listedAt", out var stamp) &&
-                    stamp.ValueKind == JsonValueKind.String && stamp.TryGetDateTimeOffset(out var time) &&
-                    time > DateTimeOffset.UnixEpoch && time <= at ? time : null
+            string lineage = Trait(traits.Lineage);
+            string attributes = $"{lineage}   /   {Trait(traits.Skin)}   /   {Trait(traits.Eyes)}\n" +
+                $"{Trait(traits.Head)}   /   {Trait(traits.Accessory)}";
+            var item = new Collectible(row.Id, row.Rank, lineage, attributes, sale ? row.ListingId : null,
+                ask, Price(row.Bid), Price(row.Last), auction, pending) {
+                ListedAt = sale && row.ListedAt > DateTimeOffset.UnixEpoch && row.ListedAt <= at ? row.ListedAt : null
             };
             if (item.Available) listed++;
             items.Add(item);
