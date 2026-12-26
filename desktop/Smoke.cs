@@ -11,6 +11,9 @@ namespace ZecClient;
 
 public partial class Wallet
 {
+    // The replay saves consecutive views at the same resolution on the UI thread.
+    [ThreadStatic] static RenderTargetBitmap? captureTarget;
+
     void Capture(string name) => Capture(this, name);
 
     internal static void Capture(FrameworkElement window, string name, int width = 1096, int height = 752)
@@ -20,7 +23,10 @@ public partial class Wallet
         surface.Measure(size);
         surface.Arrange(new Rect(size));
         surface.UpdateLayout();
-        var bmp = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
+        var bmp = captureTarget;
+        if (bmp == null || bmp.IsFrozen || bmp.PixelWidth != width || bmp.PixelHeight != height)
+            captureTarget = bmp = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        else bmp.Clear();
         var picture = new DrawingVisual();
         using (var ctx = picture.RenderOpen())
         {
