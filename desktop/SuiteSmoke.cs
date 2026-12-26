@@ -176,7 +176,17 @@ public partial class Suite
             CheckToolLayout();
             Check(s.terminal.PortfolioSlot.Content is PortfolioPane && s.terminal.ToolTitle.Text == "Portfolio", "portfolio");
             Wallet.Capture(s,"suite-portfolio",1236,812);
-            wallet.TestPortfolioMask(s, (PortfolioPane)s.terminal.PortfolioSlot.Content);
+            var portfolio = (PortfolioPane)s.terminal.PortfolioSlot.Content;
+            var assets = new Holding[20];
+            for (int i = 0; i < assets.Length; i++)
+                assets[i] = new Holding("SampleToken" + i, "", 2, 123, 0, 1);
+            portfolio.Show(new Portfolio(assets, [1, 2, 3], DateTime.UtcNow, true));
+            CheckToolLayout();
+            Check(portfolio.Rows.ActualHeight >= 6 * PortfolioPane.RowHeight &&
+                portfolio.Rows.ItemContainerGenerator.ContainerFromIndex(5) is ListBoxItem { IsVisible: true },
+                "portfolio fits complete rows");
+            portfolio.Clear();
+            wallet.TestPortfolioMask(s, portfolio);
             s.Go("Terminal", 5);
             var pools = s.terminal!.PoolList;
             var rows = new Pool[20];

@@ -28,35 +28,37 @@
       <TextBlock Text="Solana holdings" FontWeight="SemiBold" FontSize="20"/>
      </DockPanel>
      <Grid Grid.Row="1" MinHeight="220">
-      <ListBox x:Name="Rows" Background="Transparent" BorderThickness="0" Padding="0" Height="220" AutomationProperties.Name="Solana holdings"
-        SelectionChanged="Selected" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-       <ListBox.ItemContainerStyle>
-        <Style TargetType="ListBoxItem">
-         <Setter Property="Height" Value="44"/>
-         <Setter Property="Background" Value="#20FFFFFF"/>
-         <Setter Property="Foreground" Value="{StaticResource Text}"/>
-         <Setter Property="Cursor" Value="Hand"/>
-         <Setter Property="Template"><Setter.Value>
-          <ControlTemplate TargetType="ListBoxItem">
-           <Border CornerRadius="20" Margin="0,3,4,3" Background="{TemplateBinding Background}" Padding="13,0">
-            <Grid>
-             <Grid.ColumnDefinitions><ColumnDefinition Width="1.18*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="1.5*"/></Grid.ColumnDefinitions>
-             <TextBlock Text="{Binding Ticker}" FontWeight="SemiBold" Foreground="{TemplateBinding Foreground}"/>
-             <TextBlock Grid.Column="1" Text="{Binding Type}" FontSize="13" Foreground="{TemplateBinding Foreground}"/>
-             <Viewbox Grid.Column="2" StretchDirection="DownOnly" HorizontalAlignment="Right">
-              <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" Foreground="{TemplateBinding Foreground}"/>
-             </Viewbox>
-            </Grid>
-           </Border>
-           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#52545C"/></Trigger>
-            <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{StaticResource Sun}"/><Setter Property="Foreground" Value="{StaticResource Ink}"/></Trigger>
-           </ControlTemplate.Triggers>
-          </ControlTemplate>
-         </Setter.Value></Setter>
-        </Style>
-       </ListBox.ItemContainerStyle>
-      </ListBox>
+      <Canvas SizeChanged="FitHoldings">
+       <ListBox x:Name="Rows" Background="Transparent" BorderThickness="0" Padding="0" AutomationProperties.Name="Solana holdings"
+         SelectionChanged="Selected" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.ItemContainerStyle>
+         <Style TargetType="ListBoxItem">
+          <Setter Property="Height" Value="{x:Static local:PortfolioPane.RowHeight}"/>
+          <Setter Property="Background" Value="#20FFFFFF"/>
+          <Setter Property="Foreground" Value="{StaticResource Text}"/>
+          <Setter Property="Cursor" Value="Hand"/>
+          <Setter Property="Template"><Setter.Value>
+           <ControlTemplate TargetType="ListBoxItem">
+            <Border CornerRadius="20" Margin="0,3,4,3" Background="{TemplateBinding Background}" Padding="13,0">
+             <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="1.18*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="1.5*"/></Grid.ColumnDefinitions>
+              <TextBlock Text="{Binding Ticker}" FontWeight="SemiBold" Foreground="{TemplateBinding Foreground}"/>
+              <TextBlock Grid.Column="1" Text="{Binding Type}" FontSize="13" Foreground="{TemplateBinding Foreground}"/>
+              <Viewbox Grid.Column="2" StretchDirection="DownOnly" HorizontalAlignment="Right">
+               <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" Foreground="{TemplateBinding Foreground}"/>
+              </Viewbox>
+             </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+             <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#52545C"/></Trigger>
+             <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{StaticResource Sun}"/><Setter Property="Foreground" Value="{StaticResource Ink}"/></Trigger>
+            </ControlTemplate.Triggers>
+           </ControlTemplate>
+          </Setter.Value></Setter>
+         </Style>
+        </ListBox.ItemContainerStyle>
+       </ListBox>
+      </Canvas>
       <StackPanel x:Name="Empty" VerticalAlignment="Center">
        <local:Sculpture Model="Pools" Height="145"/>
        <TextBlock x:Name="Hint" Text="Enter a public address to view its holdings." HorizontalAlignment="Center" Style="{StaticResource Detail}" Margin="0,12,0,0"/>

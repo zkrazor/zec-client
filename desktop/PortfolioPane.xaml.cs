@@ -8,6 +8,7 @@ namespace ZecClient;
 
 public partial class PortfolioPane : UserControl
 {
+    public const double RowHeight = 44;
     readonly Terminal owner;
     internal Portfolio? Snapshot { get; private set; }
     bool revealed;
@@ -16,6 +17,14 @@ public partial class PortfolioPane : UserControl
     {
         owner = parent;
         InitializeComponent();
+    }
+
+    // Keep whole rows visible without letting the list expand the outer scroll area.
+    void FitHoldings(object sender, SizeChangedEventArgs e)
+    {
+        Rows.Width = e.NewSize.Width;
+        Rows.Height = Math.Floor(e.NewSize.Height / RowHeight) * RowHeight;
+        Canvas.SetTop(Rows, (e.NewSize.Height - Rows.Height) / 2);
     }
 
     internal void Mask(ChainWallet? wallet)
