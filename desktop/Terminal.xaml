@@ -327,11 +327,24 @@
       <local:Plate Tone="Night" Stamp="lock">
        <StackPanel VerticalAlignment="Center">
         <TextBlock Text="Check an address" Style="{StaticResource Title}" Margin="0,0,50,0"/>
-        <TextBlock Text="Only this device reads the address." Style="{StaticResource Detail}" Margin="0,7,45,0"/>
-        <local:Sculpture Model="Shield" Height="205" Margin="0,16"/>
-        <TextBlock Text="Zcash payment address" FontWeight="SemiBold"/>
-        <TextBox x:Name="AddressInput" Margin="0,10,0,15" Height="124" MaxLength="1024" TextWrapping="Wrap" TextChanged="CleanInspect" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Zcash payment address"/>
-        <Button Content="Inspect locally" Style="{StaticResource Primary}" Click="InspectClick"/>
+        <TextBlock Text="Check on this device. Never paste a private key." Style="{StaticResource Detail}" Margin="0,7,45,0"/>
+        <local:Sculpture Model="Shield" Height="152" Margin="0,12"/>
+        <Border HorizontalAlignment="Center" Background="#9005060A" CornerRadius="26" Padding="4" Margin="0,0,0,12">
+         <StackPanel Orientation="Horizontal">
+          <RadioButton x:Name="PrivacyZec" Content="Zcash" IsChecked="True" Checked="ChangeNetwork"/>
+          <RadioButton x:Name="PrivacySol" Content="Solana" Checked="ChangeNetwork"/>
+          <RadioButton x:Name="PrivacyEth" Content="Ethereum" Checked="ChangeNetwork"/>
+         </StackPanel>
+        </Border>
+        <DockPanel>
+         <Button Content="Clear" DockPanel.Dock="Right" Style="{StaticResource Small}" Click="ClearAddress"/>
+         <TextBlock x:Name="AddressCaption" Text="Zcash payment address" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </DockPanel>
+        <TextBox x:Name="AddressInput" Margin="0,9,0,14" Height="106" MaxLength="1024" TextWrapping="Wrap" TextChanged="CleanInspect" VerticalScrollBarVisibility="Auto" AutomationProperties.LabeledBy="{Binding ElementName=AddressCaption}"/>
+        <DockPanel>
+         <Button x:Name="PassToPortfolio" DockPanel.Dock="Right" Content="Open in Portfolio" Click="InspectPortfolio" Margin="10,0,0,0" Visibility="Collapsed"/>
+         <Button Content="Inspect locally" Style="{StaticResource Primary}" Click="InspectClick"/>
+        </DockPanel>
        </StackPanel>
       </local:Plate>
       <Grid Grid.Column="2">
@@ -345,7 +358,7 @@
             <Path Data="M12 1 L22 7 V17 L12 23 L2 17 V7 Z M2 7 L12 13 L22 7 M12 13 V23" Stroke="{StaticResource Ink}" Width="21" Height="21" StrokeThickness="1.6" Stretch="Uniform"/>
            </Border>
            <StackPanel>
-            <TextBlock Text="Network" FontSize="13" Foreground="{StaticResource Ink}"/>
+            <TextBlock x:Name="NetworkCaption" Text="Network" FontSize="13" Foreground="{StaticResource Ink}"/>
             <TextBlock x:Name="AddrNet" Foreground="{StaticResource Ink}" FontWeight="SemiBold" FontSize="20" TextWrapping="Wrap" Text="· · ·"/>
            </StackPanel>
           </DockPanel>
@@ -367,7 +380,7 @@
             <Path Data="M2 12 Q12 -2 22 12 Q12 26 2 12 Z M15 12 A3 3 0 1 1 9 12 A3 3 0 1 1 15 12" Stroke="{StaticResource Text}" Width="21" Height="21" StrokeThickness="1.6" Stretch="Uniform"/>
            </Border>
            <StackPanel>
-            <TextBlock Text="Public receiver" FontSize="13" Foreground="{StaticResource Text}"/>
+            <TextBlock x:Name="VisibilityCaption" Text="Public receiver" FontSize="13" Foreground="{StaticResource Text}"/>
             <TextBlock x:Name="PublicReceiver" Foreground="{StaticResource Text}" FontWeight="SemiBold" FontSize="20" TextWrapping="Wrap" Text="· · ·"/>
            </StackPanel>
           </DockPanel>
@@ -376,7 +389,7 @@
        </local:Plate>
        <local:Plate Grid.Row="2" Tone="Honey" Lines="True">
         <StackPanel VerticalAlignment="Center">
-         <TextBlock Text="Receiving ZEC" Style="{StaticResource Title}"/>
+         <TextBlock x:Name="ExposureHeading" Text="Receiving ZEC" Style="{StaticResource Title}"/>
          <TextBlock x:Name="ReceiverList" Foreground="{StaticResource Gold}" TextWrapping="Wrap" Margin="0,9,0,0"/>
          <TextBlock x:Name="Finding" Style="{StaticResource Detail}" Foreground="{StaticResource Text}" Margin="0,5,0,0" Text="Paste a payment address to see how it can receive ZEC."/>
         </StackPanel>

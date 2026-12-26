@@ -38,6 +38,7 @@ public partial class Terminal : UserControl
     internal void Close()
     {
         closed = true;
+        AddressInput.Clear();
         portfolio?.Clear();
         ClearOrder();
         CloseTracking();
@@ -59,6 +60,7 @@ public partial class Terminal : UserControl
 
     internal void LeaveTool()
     {
+        AddressInput.Clear();
         portfolio?.Clear();
         curves?.Clear();
         StopWatching();
@@ -95,6 +97,7 @@ public partial class Terminal : UserControl
         if (selected != 6 && Checkout != null) { StopGallery(); ClearCheckout(); }
         if (selected == 6 && book != null) ShowPortrait(Collectibles.SelectedItem as Collectible);
         if (selected != 2) { ClearOrder(); CloseTracking(); }
+        if (selected != 3) AddressInput?.Clear();
         for (int i=0; i<Pages.Children.Count; i++)
             Pages.Children[i].Visibility = i == selected ? Visibility.Visible : Visibility.Collapsed;
         Scroll.ScrollToHome();
@@ -355,19 +358,86 @@ public partial class Terminal : UserControl
         return "Preview only. Refresh for a new price.";
     });
 
-    void CleanInspect(object sender,TextChangedEventArgs e)
+    void ChangeNetwork(object sender, RoutedEventArgs e)
     {
-        if(Finding==null) return;
-        PublicReceiver.Text=Kind.Text=AddrNet.Text="· · ·";
-        ReceiverList.Text="";
-        Finding.Text=AddressInput.Text.Length==0 ? "Paste a payment address to see how it can receive ZEC." : "Inspect the address to see which receivers it contains.";
+        if (Finding == null) return;
+        AddressInput.Clear();
+        ResetInspection();
+        Status.Text = "Local only. No network request.";
+    }
+
+    void ClearAddress(object sender, RoutedEventArgs e)
+    {
+        AddressInput.Clear();
+        AddressInput.Focus();
+        Status.Text = "Address cleared.";
+    }
+
+    void CleanInspect(object sender, TextChangedEventArgs e)
+    {
+        if (Finding == null) return;
+        ResetInspection();
+        if (AddressInput.IsVisible && pending == null) Status.Text = "Local only. No network request.";
+    }
+
+    void ResetInspection()
+    {
+        bool zec = PrivacyZec.IsChecked == true;
+        AddressCaption.Text = zec ? "Zcash payment address" :
+            PrivacySol.IsChecked == true ? "Solana address" : "Ethereum address";
+        NetworkCaption.Text = zec ? "Network" : "Address format";
+        VisibilityCaption.Text = zec ? "Public receiver" : "On-chain activity";
+        ExposureHeading.Text = zec ? "Receiving ZEC" : "What others can see";
+        PublicReceiver.Text = Kind.Text = AddrNet.Text = "· · ·";
+        PassToPortfolio.Visibility = Visibility.Collapsed;
+        ReceiverList.Text = "";
+        Finding.Text = zec ? "Paste a payment address to see how it can receive ZEC." :
+            "Inspect the format without looking up a balance or transaction history.";
+    }
+
+    void InspectPortfolio(object sender, RoutedEventArgs e)
+    {
+        if (pending != null || PrivacySol.IsChecked != true || PassToPortfolio.Visibility != Visibility.Visible) return;
+        string address = AddressInput.Text.Trim();
+        SwitchTo(8);
+        portfolio!.Address.Text = address;
+        Status.Text = "Address ready. Load balances to share it with Solana RPC.";
     }
 
     async void InspectClick(object sender,RoutedEventArgs e)=>await Inspect();
-    Task Inspect()=>Run("Inspecting locally…","Unrecognized address, unsupported receiver or invalid checksum.",async token=>
+    Task Inspect()=>Run("Inspecting locally…","Check the selected network and the full address.",async token=>
     {
-        var info=await Inspector.Ask(new {op="inspect",address=AddressInput.Text.Trim()},token);
+        ResetInspection();
+        string address = AddressInput.Text.Trim();
+        if (PrivacyEth.IsChecked == true)
+        {
+            if (address.Length != 42 || !address.StartsWith("0x", StringComparison.Ordinal) ||
+                address.AsSpan(2).ContainsAnyExcept("0123456789abcdefABCDEF")) throw new InvalidDataException();
+            AddrNet.Text = "Ethereum";
+            Kind.Text = "Account or contract";
+            PublicReceiver.Text = "Public";
+            ReceiverList.Text = "ETH AND TOKEN ACTIVITY";
+            Finding.Text = "Anyone can look up balances and transfers. The same address can appear on other networks.";
+            return "Format only. Checksum, network and ownership are unverified.";
+        }
+        if (PrivacySol.IsChecked == true)
+        {
+            await PublicData.CheckSolanaAddress(address, token);
+            token.ThrowIfCancellationRequested();
+            if (AddressInput.Text.Trim() != address || PrivacySol.IsChecked != true) return "Address changed.";
+            bool known = PublicData.KnownSolanaAsset(address);
+            AddrNet.Text = "Solana";
+            Kind.Text = known ? "Mint or program" : "Account address";
+            PublicReceiver.Text = "Public";
+            ReceiverList.Text = "SOL AND TOKEN ACTIVITY";
+            Finding.Text = known ? "This is a known mint or program. Its activity is public." :
+                "Balances and transfers can be linked to this address. Opening Portfolio keeps it local until you load balances.";
+            if (!known) PassToPortfolio.Visibility = Visibility.Visible;
+            return "Format only. No account or ownership lookup.";
+        }
+        var info=await Inspector.Ask(new {op="inspect",address},token);
         token.ThrowIfCancellationRequested();
+        if (AddressInput.Text.Trim() != address || PrivacyZec.IsChecked != true) return "Address changed.";
         AddrNet.Text=info.GetProperty("network").GetString()!.ToUpperInvariant();
         Kind.Text=info.GetProperty("kind").GetString();
         bool Has(string name)=>info.GetProperty(name).GetBoolean();

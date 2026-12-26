@@ -8,6 +8,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Controls;
 
 namespace ZecClient;
@@ -394,8 +395,50 @@ public partial class Terminal
             await app.Inspect();
             Check(app.PublicReceiver.Text=="Yes","transparent exposure");
             Capture("privacy");
-            var accepted = await TestOrderTerms(app.AddressInput.Text, doc.RootElement);
+            var transparent = app.AddressInput.Text;
+            var accepted = await TestOrderTerms(transparent, doc.RootElement);
+            app.PrivacyEth.IsChecked = true;
+            Check(app.AddressInput.Text == "" && app.Kind.Text == "· · ·", "clear on network change");
+            foreach (var invalid in new[] { transparent, "0x" + new string('1', 64), "0x" + new string('g', 40) })
+            {
+                app.AddressInput.Text = invalid;
+                await app.Inspect();
+                Check(app.AddrNet.Text == "· · ·", "reject invalid Ethereum format");
+            }
+            app.AddressInput.Text = "0x" + new string('a', 40);
+            await app.Inspect();
+            Check(app.AddrNet.Text == "Ethereum" && app.PublicReceiver.Text == "Public" &&
+                app.Status.Text.Contains("Checksum") && app.PassToPortfolio.Visibility == Visibility.Collapsed,
+                "Ethereum format does not verify the network");
+            app.PrivacySol.IsChecked = true;
+            app.AddressInput.Text = new string('1', 31);
+            await app.Inspect();
+            Check(app.Kind.Text == "· · ·", "short Solana address");
+            app.AddressInput.Text = PublicData.SolZec;
+            await app.Inspect();
+            Check(app.Kind.Text == "Mint or program" && app.PassToPortfolio.Visibility == Visibility.Collapsed,
+                "known mint is not a portfolio");
+            app.AddressInput.Text = SampleMint;
+            await app.Inspect();
+            Check(app.PassToPortfolio.Visibility == Visibility.Visible && app.PublicReceiver.Text == "Public",
+                "Solana address disclosure");
+            app.AddressInput.Text += "0";
+            Check(app.PassToPortfolio.Visibility == Visibility.Collapsed && app.AddrNet.Text == "· · ·",
+                "address edit clears the local result");
+            app.AddressInput.Text = SampleMint;
+            await app.Inspect();
+            app.InspectPortfolio(app, new RoutedEventArgs());
+            Check(app.AddressInput.Text == "" && !app.AddressInput.CanUndo &&
+                app.portfolio?.Address.Text == SampleMint && app.portfolio.Snapshot == null &&
+                replay.Seen.Count == calls, "portfolio handoff stays offline");
+            Page(3);
+            app.PrivacyZec.IsChecked = true;
+            app.AddressInput.Text = req.GetProperty("recipient").GetString()!;
+            await app.Inspect();
+            Check(app.PublicReceiver.Text == "None detected" && app.ReceiverList.Text.Contains("ORCHARD"),
+                "protected Zcash receiver");
             Page(4);
+            Check(app.AddressInput.Text == "" && app.ReceiverList.Text == "", "leave clears privacy check");
             // Same public Orchard receiver as the quote fixture, encoded for each test network.
             const string testnet="utest1nvzd4wf8mxnext5mze9rzqc8feq2wpv27fdl396yy5lwaq6q6f3q6tnzw2h2ujtsgn9mnvgf6w9u7d4aq2dpxtnxespwlhyzavz9jujt";
             const string regtest="uregtest132gk8js5wskr3yke3j3xcs3wnvpd2xkqyad7phcvgx3llpnrxf8cawrljq84cr9mtcwzv8u44pmf7pd08l68cevuedlek4qrpcs7754m";
@@ -413,7 +456,7 @@ public partial class Terminal
                     app.InvoiceTitle.Text==network+"   /   0.02 "+unit,network+" request");
             }
             app.Due.Text="0.02";
-            app.InvoiceTo.Text=app.AddressInput.Text;
+            app.InvoiceTo.Text=transparent;
             await app.BuildInvoice();
             CheckCleared("reject public");
             await CheckInvoice(req.GetProperty("recipient").GetString()!,"MAINNET","ZEC");

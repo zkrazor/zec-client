@@ -38,13 +38,21 @@ sealed partial class PublicData
 {
     const string SystemProgram = "11111111111111111111111111111111";
 
-    internal async Task<Portfolio> ReadPortfolio(string address, Portfolio? previous, CancellationToken token)
+    internal static bool KnownSolanaAsset(string address) =>
+        address is SolZec or SolMint or UsdcMint or TokenProgram or Token2022 or SystemProgram;
+
+    internal static async Task CheckSolanaAddress(string address, CancellationToken token)
     {
-        if (Key58(address) is SolZec or SolMint or UsdcMint or TokenProgram or Token2022 or SystemProgram)
-            throw new InvalidDataException();
+        if (Key58(address) == SystemProgram) return;
         var check = await Inspector.Ask(new { op = "external", network = "solana", address }, token).ConfigureAwait(false);
         if (check.GetProperty("network").GetString() != "solana") throw new InvalidDataException();
         token.ThrowIfCancellationRequested();
+    }
+
+    internal async Task<Portfolio> ReadPortfolio(string address, Portfolio? previous, CancellationToken token)
+    {
+        if (KnownSolanaAsset(address)) throw new InvalidDataException();
+        await CheckSolanaAddress(address, token).ConfigureAwait(false);
 
         Task<JsonElement> Accounts(int id, string program) => Fetch(SolanaRpc, new {
             jsonrpc = "2.0", id, method = "getTokenAccountsByOwner",
