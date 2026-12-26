@@ -2,6 +2,7 @@
 
 ## 0.1.0-beta.9 (candidate)
 
+- Browse public launches and indexed Zcash runes on demand. Check a reported mint separately for a bridged ZEC curve.
 - Save named Solana addresses on this PC and compare balances across refreshes. Show changes in frozen amounts separately.
 - Track reported swap amounts, refunds and transaction IDs. Save selected receipts under the current Windows account and reopen them offline.
 - Use SQLite write-ahead logging with full commit synchronization for local wallets on the Windows system drive.

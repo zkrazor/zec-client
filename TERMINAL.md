@@ -15,6 +15,7 @@ Home, Wallet, Terminal, NFTs, Lab and Testnet share one Windows application. Che
 | Solana pools | [GeckoTerminal](https://www.geckoterminal.com/dex-api) | Bridged ZEC mint and requested results page |
 | Pool detail | GeckoTerminal | Selected pool address for hourly candles and trades |
 | Bridged supply or token precision | [Solana mainnet RPC](https://solana.com/docs/rpc/http/gettokensupply) | Public mint and finalized commitment |
+| Launches and runes | [ZecTerminal public API](https://zecterminal.fun/docs/api) | Requested list and connection IP. No wallet, address, selected mint or artwork request. |
 | ZEC curves | GeckoTerminal for discovery, [Solana RPC](https://solana.com/docs/rpc/http/getmultipleaccounts) for account data | Two pool pages and the candidate mints and curve addresses. Direct lookup sends only the mint and curve address to Solana RPC. |
 | Solana estimate | [Jupiter Swap](https://developers.jup.ag/docs/swap) | Both Solana mints, exact input amount and 1% slippage. No wallet address or signing key. |
 | Signed estimate | [NEAR 1Click](https://docs.near-intents.org/api-reference/oneclick/request-a-swap-quote) | Pair, amount, illustrative addresses, deadline, tolerance, optional partner JWT |
@@ -89,6 +90,14 @@ Each Solana page contains up to 20 pools. The terminal checks that one token mat
 **Quote** uses the paired token from the selected row. Compare it against bridged ZEC, SOL or USDC. Reverse the direction to sell the paired token. Check the full mint addresses before requesting a price. For tokens outside those three fixed mints, the client first compares the decimal count with Solana RPC. It stops if the mint has no supply or the decimals differ.
 
 Jupiter can route through other pools. The estimate checks the mints, exact input, minimum output, slippage and absence of a taker or transaction. Changing the amount or selection clears the result. A price is a snapshot. No order is submitted.
+
+## Launches and runes
+
+In **Curves**, choose **Launches + runes**. This stops automatic updates. **Load launches** fetches a public list from ZecTerminal, including community submissions. Listings are ordered by the provider's timestamp. A listing does not imply a ZEC pair.
+
+**Load runes** shows indexed deployments by block height. The gauge uses the minted and maximum amounts reported by ZecTerminal. A linked Solana mint appears only when a single confirmed record matches the deployment transaction, ticker, height, supply cap and per-mint limit. Conflicting reports stay unlinked.
+
+Both lists come from the same provider. The client does not independently verify the Zcash transaction or ownership. **Use mint in Curves** fills the mint locally. **Check mint** requests separate Solana data to check for a supported curve. Neither action signs a transaction.
 
 ## Curves
 
