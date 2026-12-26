@@ -1,6 +1,10 @@
-# Proof playground
+# ZEC Client proof playground
 
-Edit a Lean theorem or Rattle contract on Windows x64. Run individual checks against the current draft and inspect the diagnostics next to the source. The editor is a standalone developer tool. The wallet, SDK and terminal work without it.
+[Desktop client](../README.md) · [Lean model](../proofs/Review.lean) · [Rattle contract](../proofs/change.rt) · [Verification limits](../tools/README.md#payment-proofs-and-editor)
+
+Edit a Lean theorem or a Rattle contract on Windows x64. Run a test against your draft, inspect the result beside the source and check which assumptions the proof depends on. The editor runs separately from the desktop client. Changing a draft leaves wallet behavior unchanged.
+
+![Lean editor showing the conservation theorem, passing test cases and reported axioms](../docs/playground.png)
 
 ## Build and check
 
@@ -31,7 +35,27 @@ Select a language, then use **Blank** to paste your own source or **Load example
 | Run tests | Call `main`. The example reads 15 cases from `fixtures/payments.txt` | Turn each row into a contract about a specific call and check it with Z3 |
 | Inspect proof | Append `#print axioms` for the named declaration | List the source obligations, assumptions and solver result for the whole module |
 
-Try **Run tests** on the Rattle example. The `reviewed` function takes funds, payment, fee cap and fee in zatoshis. The first row returns 998000. The second lowers the fee cap by one, so the function returns zero to signal refusal. The third leaves just one zatoshi in change. Set the first expected result to 998001, run the tests again and inspect the counterexample. Supply up to 16 rows in the form `20 10 1 1 = 9`. Each row accepts one to eight unsigned 64-bit arguments and one expected result. The named function must return a u64. The generated contracts run through the source checker. The editor discards the compiled sBPF object without executing it.
+### Reproduce a fee refusal
+
+Choose **Rattle + Z3** and **Load example**. The `reviewed` function takes funds, payment, fee cap and fee in zatoshis. Each row ends with the expected change. Zero means refusal.
+
+```text
+3000000 2000000 2000 2000 = 998000
+3000000 2000000 1999 2000 = 0
+2002001 2000000 2000 2000 = 1
+```
+
+1. Choose **Run tests**. The first row leaves 998,000 zatoshis. The second exceeds the fee cap by one. The third leaves one zatoshi.
+2. In the first row, change the third number to `1999` and leave the expected change at `998000`. Run the tests again to see the counterexample.
+3. Set the expected change to `0` and rerun. The revised row now agrees with the refusal rule.
+
+Enter up to 16 rows with one to eight unsigned 64-bit arguments and a single `u64` result. The editor checks generated contracts at source level and discards the compiled sBPF object without running it.
+
+### Inspect a Lean theorem
+
+Choose **Lean 4**, load the example and select **Inspect proof** with `conserved` in the declaration field. Inspect the axioms listed in Diagnostics. The theorem assumes two decoded outputs. It says nothing about whether the decoder found the correct outputs.
+
+### Release checks
 
 The [release gate](../tools/proofs.py) separately compares the checked-in Lean model with 10,500 generated Rust decisions. Rattle checks 13 source obligations and 16 concrete Rust results. These checks run outside the wallet. Custom drafts do not replace either release model.
 

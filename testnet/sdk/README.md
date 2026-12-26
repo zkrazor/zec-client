@@ -1,6 +1,10 @@
-# ZEC Client SDK
+# ZEC Client Rust SDK
 
-Review one unsigned Zcash V7 payment in Rust. The desktop worker uses this crate before displaying a review and again before signing. The SDK supports mainnet and testnet. Review needs no wallet database, spending key, server, or prover.
+[Desktop client](../../README.md) · [Command line](../cli/README.md) · [Review implementation](src/lib.rs) · [Integration checks](#test-the-integration)
+
+Use `zec-client-sdk` to review an unsigned Zcash V7 payment on mainnet or testnet. The wallet runs the same checks before showing a review and again before signing. The review runs in memory without a wallet database, spending key, network connection or prover.
+
+**Use the SDK** when a signer needs a typed review with a transaction ID and expiry. **Use the CLI** when another process only needs a verdict and an amount summary.
 
 ## Add the SDK
 
@@ -11,7 +15,9 @@ Use a local checkout of this repository and point your application's Cargo manif
 zec-client-sdk = { path = "../zec-client/testnet/sdk" }
 ```
 
-The directory name reflects the wallet's original development workspace. Select the network explicitly for each review.
+The [manifest](Cargo.toml) uses a local path to the [shared payment policy](../../core/src/review.rs). The example path assumes your project and `zec-client` are siblings. The `testnet` directory contains both networks. Choose the network explicitly for every review.
+
+To use the optional JSON adapter, add `features = ["json"]` to the dependency's inline table.
 
 ## Check a proposal
 
@@ -29,7 +35,15 @@ fn review_mainnet(bytes: &[u8], expected: Expected<'_>) -> Result<Review, Refusa
 }
 ```
 
-The [complete example](examples/review.rs) uses the [optional JSON reader](src/json.rs) to build an `Expected` value from standard input. Enable the `json` feature to use this adapter. Its output includes only payment, fee and change in zatoshis. Run it from the repository root with `cargo run --locked --release --manifest-path testnet/sdk/Cargo.toml --features json --example review`. Supply input over a private pipe. A PCZT can reveal the spend, note and receiver data. Keep it out of command arguments, public logs and bug reports.
+The [example consumer](examples/review.rs) reads a single request over a private pipe. Build it from the repository root after the [initial build](../../README.md#build-and-run).
+
+```powershell
+cargo build --locked --release --manifest-path testnet/sdk/Cargo.toml --features json --example review
+```
+
+### JSON request
+
+The [JSON reader](src/json.rs) expects exactly one object, rejects unknown fields and accepts at most 512 KiB. Use integer zatoshis for amounts. A PCZT can disclose note data, spends and receivers. Keep the request out of command arguments, logs and issue reports.
 
 | Input field | Meaning |
 | --- | --- |
@@ -41,9 +55,20 @@ The [complete example](examples/review.rs) uses the [optional JSON reader](src/j
 | `anchor`, `nullifiers` | A 32-byte array and a list of one or two distinct 32-byte arrays |
 | `pczt` | Hex encoding of the unsigned, finalized proposal |
 
+The example prints `payment`, `fee` and `change` on success. It exits with code 1 for a refusal and 2 for invalid or oversized input. The [CLI](../cli/README.md#review-a-v7-payment) adds a network label and an explicit `ok` field.
+
 ## Interpret the result
 
-A successful review returns the network, transaction ID, recipient, amount, fee, change, target, expiry and input count. The signer must bind user consent to all fields. A rejection returns a typed reason such as `Network`, `WrongInput`, `Receiver`, `Amount`, `Fee` or `Change`. Never sign after a rejection.
+| Result | How to handle it |
+| --- | --- |
+| `Ok(Review)` | Bind approval to the network, transaction ID, recipient, amount, fee, change, target height, expiry and number of inputs. Recheck the proposal before signing. |
+| `Err(Refusal)` | Stop. A reason such as `Network`, `WrongInput`, `Receiver`, `Amount`, `Fee` or `Change` identifies the failed check. |
+
+### Wallet checkout context
+
+`Expected::review` sets `purchase` to `None`. For a Zilk Road order, the [wallet](../src/payment.rs) attaches the item number, listing ID and order deadline to its local review. The deadline is separate from the transaction expiry height. These fields stay outside the transaction and memo. The JSON reader does not accept a `purchase` field.
+
+### Scope
 
 The checks cover the supported NU8 branch, transaction structure, expected anchor and input identifiers, fee, and shielded payment and change outputs. Supply the proposal after IO finalization and before the wallet signs. Finalization signs padding. The selected input identifiers must match exactly the spends still awaiting signatures. The Ironwood spends minus outputs must equal the fee. The caller supplies the trusted context. The SDK does not establish ownership or spendability of the inputs, validate the chain, prove the transaction, or guarantee that a node will accept it. The wallet performs additional checks during [signing and submission](../../PAYMENTS.md).
 

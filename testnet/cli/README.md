@@ -1,24 +1,46 @@
-# ZEC command line
+# ZEC Client CLI
 
-Use `zec.exe` for offline payment review and archive checks. It runs separately from the desktop wallet. The executable has no profile selection, passphrase, signing or submission command.
+[Desktop client](../../README.md) · [Rust SDK](../sdk/README.md) · [Command source](src/main.rs) · [Exit codes](#exit-codes)
+
+`zec.exe` runs offline. It has no wallet selection, passphrase prompt, signing or broadcast command. The separate `zec-lab.exe` manages the [offline payment lab](../../README.md#verify-a-payment-offline).
+
+| Command | Input | Check |
+| --- | --- | --- |
+| `zec example [--reject]` | Built-in amounts | Validate two synthetic outputs against the payment policy |
+| `zec review` | One JSON object on standard input | Check a V7 proposal against independently supplied expectations |
+| `zec verify ZIP SHA256` | File path and expected digest | Compare file bytes with a trusted SHA-256 digest |
+
+Append `--json` as the last argument for machine-readable output. Use `zec --help` for usage and `zec --version` for the installed CLI version.
 
 ## Build and try it
 
-Run these PowerShell commands from a [configured checkout](../../README.md#build-and-run).
+Run in PowerShell from the root of a [configured checkout](../../README.md#build-and-run). The `--tools` build produces the CLI separately and runs its smoke tests.
 
 ```powershell
 python tools/build.py --tools
 $zec = (Resolve-Path .\target\ZecTools\zec.exe).Path
-& $zec example
+& $zec example --json
 & $zec example --reject --json
 $LASTEXITCODE
 ```
 
-The first command checks an example with 2,000,000 zatoshis paid, a 2,000-zatoshi fee and 998,000 zatoshis returned as change. The second reduces the change by one zatoshi. It prints `{"error":"Change","ok":false}` and exits with code 1. This example exercises the output policy only.
+The first check pays 2,000,000 zatoshis from 3,000,000 with a fee of 2,000. The second returns one zatoshi too little. The final exit code should be **1**.
+
+```json
+{"change":998000,"fee":2000,"network":"example","ok":true,"payment":2000000}
+```
+
+```json
+{"error":"Change","ok":false}
+```
+
+The `example` command exercises the output policy. Use `review` for input selection, network, expiry and transaction checks.
 
 ## Review a V7 payment
 
-Pipe one [SDK request](../sdk/README.md#check-a-proposal) into `zec review --json`. Use `main` for mainnet or `test` for testnet. Supply the expected values independently of the proposal. Include only the real selected notes. The SDK rejects padding in the expected input list. The command reads up to 512 KiB from stdin and waits for the pipe to close. Keep sensitive input in memory and out of shell history.
+Pipe a single [SDK request](../sdk/README.md#json-request) into `zec review --json` and close the pipe. Use `main` for mainnet or `test` for testnet. Supply the trusted context independently of the unsigned proposal. List only selected notes. Padding is rejected. The input limit is 512 KiB.
+
+The Python example runs from the repository root. It keeps the request out of shell history, waits for the process to exit and treats any rejection as a failure.
 
 ```python
 import json
@@ -41,7 +63,9 @@ Success reports the network, payment, fee and change. The output omits the addre
 
 ## Verify a download
 
-Run `zec verify <archive-path> <expected-sha256>` with a trusted 64-digit hexadecimal digest. Use a digest from a source you trust independently of the file. The command reads the file in 64 KiB chunks. It checks byte integrity only. It cannot verify the identity of a publisher. The [rebuild procedure](../../docs/verification.md#rebuild-the-package) separately checks the binaries and archive against a clean build.
+Run `zec verify <archive-path> <expected-sha256>` with a 64-digit hexadecimal digest obtained independently of the file. The CLI streams the file in 64 KiB chunks. A match verifies byte integrity. To check the build itself, follow the [clean rebuild procedure](../../docs/verification.md#rebuild-the-package).
+
+With `--json`, a matching file returns `{"ok":true,"verified":true}`. A mismatch returns `{"error":"SHA-256 mismatch","ok":false}`.
 
 ## Exit codes
 
@@ -51,4 +75,4 @@ Run `zec verify <archive-path> <expected-sha256>` with a trusted 64-digit hexade
 | 1 | Policy rejected the proposal or the digest differed |
 | 2 | Invalid input, argument or file error |
 
-Append `--json` to a check for one JSON result on standard output. Without it, errors go to standard error. Treat a crash, timeout or malformed reply as a failure.
+With `--json`, read one object from standard output and require both exit code 0 and `ok: true`. Human-readable errors go to standard error. Treat a timeout, crash or malformed reply as a failure.

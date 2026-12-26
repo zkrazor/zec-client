@@ -1,39 +1,100 @@
 # Windows verification and performance
 
-The desktop, wallet worker and offline workspace have independent versions. Packaging checks the wallet and lab executables against their pinned versions. The release verifier compares every binary with its tested digest.
+[Build the client](../README.md#build-and-run) · [Prepare a benchmark checkout](../docs/verification.md#interpret-the-results) · [Workload budgets](budgets.json) · [Rebuild a package](../docs/verification.md#rebuild-the-package)
 
-The optional [proof playground](../playground/README.md) builds separately. Run `python tools/playground.py --check` to exercise a changed runtime, synthetic outside file, inherited environment marker, read-only source, loopback listener, compiler errors, false claims, invalid tests, output limits, cancellation and draft changes. The release gate checks all of these using the packaged editor. It requires a first render within 2.5 s of managed startup, compiler verification within 20 s, cancellation within 1 s and UI peak working set within 200 MiB. The first Lean test must finish within 3 s and the next two within 2 s each. Rattle limits are 1 s then 500 ms each. Each job must stay below 600 MiB for Lean or 64 MiB for Rattle on these examples. The runner measures job peak commit. File caches may be warm. The editor and compiler files stay outside the desktop ZIP.
+A release requires a passing report for the exact source revision and a clean rebuild. A failed or inconclusive comparison blocks promotion. [Windows verification](../README.md#windows-verification) records the last checked builds.
 
-Build the [developer CLI](../testnet/cli/README.md) separately with `python tools/build.py --tools`. The gate checks 34 decisions against the SDK and verifies example output, exit codes and malformed inputs. Archive checks include a changed file, a missing file and an incorrect digest. The release step rebuilds the executable in a clean directory and verifies the desktop ZIP with it.
+## Choose a check
 
-Each [CLI benchmark](command_perf.py) trial runs 20 new processes with a synthetic mainnet review on stdin. It measures launch, input, review, output and exit together. The p95 limit is 125 ms, minimum throughput is 25 reviews per second and maximum working set is 36 MiB. The same relative limits and paired trials apply. File system and operating system caches can remain warm.
+Run these commands from the repository root. Start with the [Windows prerequisites](../README.md#build-and-run). The first build populates the dependency caches.
 
-The desktop tests delay each loopback server's status reply by 400 ms. During a rescan they open Activity and Receive and check that payments, backups, profile changes and source selection stay disabled. A dispatcher pause above 250 ms fails the workflow.
+| Command | What it checks |
+| --- | --- |
+| `python tools/build.py` | Assemble the Windows desktop and verify the wallet and lab versions |
+| `python -m unittest discover -s tools` | Test the verification scripts |
+| `python tools/build.py --tools` | Build and exercise the [offline CLI](../testnet/cli/README.md) separately |
+| `python tools/sdk.py` | Build a [Rust SDK](../testnet/sdk/README.md) consumer outside the workspace and check 34 outcomes across both networks |
+| `python tools/playground.py --check` | Run the [proof editor](../playground/README.md) with the local compilers, isolation checks and timing limits |
+| `python tools/check.py` | Run the full gate in a clean, prepared benchmark checkout |
 
-The separate [mainnet payment replay](payment_replay.py) runs the packaged worker with fresh temporary profiles. Its 60 second limit includes account setup, proof generation, recovery, submission faults and the final balance checks. The gate repeats the replay on a clean rebuild. Only the loopback server receives the synthetic transaction.
+Install `grpcio` for loopback replay. The [compiler setup](../playground/README.md#build-and-check) pins Lean 4.37.0, Rattle 0.4.0 and Z3 5.1.0. Optional local Git settings `zec.cargoHome` and `zec.target` choose Cargo's cache and output directories. Use a separate output directory for each checkout to avoid stale artifacts from a different revision.
 
-The wallet uses a workspace-local manifest in `testnet/policy` for the shared `core/src/lib.rs`. Cargo includes the checkout path in the crate identifier of an external path dependency. Keeping the manifest inside the wallet workspace makes that identifier independent of the checkout location. The source stays shared, and the gate checks that both manifests pin the same dependencies.
+The gate stores local reports and reference executables under `.git/zec-gate`. Keep each accepted report with its matching binaries. The desktop comparison checks their hashes before timing. Follow the [reference setup](../docs/verification.md#interpret-the-results) before running comparisons on a new machine.
 
-The [SDK check](sdk.py) builds the example in a separate temporary project to catch missing feature flags and compare its decisions with the wallet. The `sdk_review` benchmark measures 151 complete reviews of one in-memory synthetic mainnet PCZT after five warmups, including address validation and transaction ID calculation. The p95 ceiling is 3 ms, the minimum throughput is 350 reviews per second and the peak working set limit is 32 MiB. Memory includes fixture setup. Network access, proposal construction and signing are outside the timed section.
+## How a comparison passes
 
-The testnet workspace builds independently. Install grpcio for the loopback replay. The sync workload rewinds to a saved checkpoint, validates and scans 64 testnet blocks with 32 compact transactions, commits SQLite state and reads the resulting wallet view. Each pair measures 31 warm repetitions per executable after three warmups. P95 must stay within 80 ms, throughput at or above 16 batches per second and peak working set within 24 MiB. The same relative limits apply. Network latency, process startup, account creation and backup encryption are excluded from this metric. The desktop test includes account creation and restore. It must complete within 15 seconds and 170 MiB for the UI process. It launches the real worker and uses no external connection.
+Compare the candidate with the original workload and the previous reference on the same machine. Each metric has to pass separately.
 
-The first workload decodes a batch of eight valid and invalid amount requests. The second checks normalized outputs for fifteen payment cases. Each executable asserts the fixture decisions on every run. Both report p95 time per operation across 5,001 warm blocks, throughput across all blocks, and peak process working set. Normalized policy checks exclude transaction construction, decoding and signing.
+| Metric | Relative limit |
+| --- | --- |
+| Latency | At most 5% slower |
+| Throughput | At most 5% lower |
+| Peak working set | At most 10% higher |
 
-The proposal workload rechecks an in-memory PCZT for the 0.02 ZEC transfer across 151 warm reviews. It includes effect decoding and transaction identity, with construction excluded. The review binary validates the shared expectations before taking timings.
+The [paired runner](perf.py) alternates execution order. For most workloads it checks the candidate median against the absolute budget and counts pairs inside each relative limit. It extends an inconclusive run according to this table. The [desktop startup comparison](desktop.py) uses the same pair counts for time and memory, with separate absolute limits on every run.
 
-The transfer example runs with four proof workers and only the Windows system directory on PATH. In each of the cold and warm phases it measures 21 independent signings, then reports their median alongside one real proof and the median of 21 checked extractions of that proof. Cold includes building the proving key. Warm reuses the key. The throughput figure covers the measured sign, key setup, proof and verification steps. The working set covers the whole child process. Paired half-batch medians must independently meet the same limits. Each half contains as many AB as BA pairs. An inconclusive split extends eight pairs to sixteen and then twenty-eight. Confirm a failing first batch with at least sixteen pairs. Failure or unresolved disagreement blocks promotion.
+| Pairs completed | 9 | 17 | 31 | 61 | 121 |
+| --- | --- | --- | --- | --- | --- |
+| Pairs required inside each limit | 8 | 13 | 21 | 38 | 71 |
 
-Before each transfer process and each side of the paired CLI and Rust benchmarks, the gate requires two consecutive half-second intervals at or below 12.5% system CPU use. A minute without a quiet window stops the gate. The wait stays outside the timed region. Each CLI trial still measures all 20 process launches. For transfers the local report records the affinity mask, execution order, both preflight readings, CPU use during each trial and its raw results. The gate keeps every completed trial, including those interrupted by background load. This check changes no system settings.
+Before each side of a Rust or CLI trial, the runner waits for two consecutive half-second intervals at or below 12.5% system CPU use. A minute without a quiet interval stops the run. This wait stays outside the measurement. The runner retains completed trials even when background load returns. File caches may be warm.
 
-The gate starts the CLI with a temporary home and a clean PATH, sends a synthetic payment, restarts, confirms, rolls back, rescans and restores a copy. It checks a damaged block marker and duplicate authorization. The first status must arrive in one second. Idle CPU time has a 16 ms limit per half second. One confirmed session must stay within 10,000 bytes. The scan example decrypts the same two actual notes in both compared builds, with prepared incoming keys and 151 samples. The payload changes across invocations because signing uses fresh randomness. The report records its digest. This rate counts two-note transactions, not blocks or network throughput.
+### Rust and command line
 
-The desktop gate runs the native window logic in a new temporary lab without showing a window. It checks the dispatcher during proving, a maximum 500 ms gap between ticks, session recovery, an outage and a block rollback. Peak desktop working set has a 220 MiB ceiling including offscreen captures. The separate launch trial runs the offline lab in a fresh process. Its 2.5 s ceiling includes the first worker response, layout and process exit. The mainnet wallet has a separate startup probe. Neither timer measures Home opening. Each launch comparison uses the same paired latency and memory limits. The first desktop baseline is the first commit on the first-parent history that added the desktop project. Keep a passing package and its report in the local gate cache to compare later changes.
+These are acceptance limits from [budgets.json](budgets.json) and [command_perf.py](command_perf.py). Timing excludes network access. The CLI row includes process startup, input, output and exit.
 
-The suite workflow has a 6.5 s limit and a 190 MiB peak working set limit. The terminal workflow has an 8 s limit and a 170 MiB limit. Checkout is exercised separately before timing the terminal. See [desktop checks](desktop.py).
+| Workload | One operation | p95 ceiling | Minimum per second | Peak |
+| --- | --- | ---: | ---: | ---: |
+| [requests](../core/examples/requests.rs) | Parse an amount from a batch of eight valid and invalid requests | 8 µs | 170,000 | 6 MiB |
+| [review](../core/examples/review.rs) | Check normalized outputs across 15 payment cases | 75 ns | 15,000,000 | 6 MiB |
+| [inspect](../terminal/examples/inspect.rs) | Decode a recorded quote, verify its signature and inspect the receiver | 450 µs | 3,000 | 8 MiB |
+| [proposal](../engine/examples/proposal.rs) | Decode effects and check the identity of an in-memory lab proposal | 3 ms | 400 | 16 MiB |
+| [sdk_review](../testnet/examples/sdk_review.rs) | Review a synthetic mainnet proposal including address and transaction ID | 3 ms | 350 | 32 MiB |
+| [scan](../lab/examples/scan.rs) | Decrypt two notes in one transaction with prepared keys | 6.5 ms | 180 | 8 MiB |
+| [sync](../testnet/examples/sync.rs) | Rewind, scan 64 blocks with 32 compact transactions, commit SQLite state and read the wallet | 80 ms | 16 | 24 MiB |
+| [CLI](command_perf.py) | Review a synthetic mainnet proposal in a fresh process | 125 ms | 25 | 36 MiB |
 
-The proof check needs Lean 4.37.0 through elan, Rattle 0.4.0 at revision f30515352763d2b5f4cd2679c99a8e0f5185b220 and Z3 5.1.0. Put the latter two on PATH or use the local Git settings `zec.rattle` and `zec.z3` for their executable paths. The optional settings `zec.cargoHome` and `zec.target` point to a Cargo cache and build directory. None of these paths enter a wallet executable. The reference compiler checks arithmetic contracts at source level. Its temporary Solana output is discarded.
+The first three workloads use 5,001 warm blocks. Proposal, SDK review and scan each use 151 samples. Sync uses 31 samples after three warmups. Each CLI trial starts 20 processes. The scan fixture changes with signing randomness. Both sides receive the same payload and the report records its digest.
 
-The [policy matrix](../core/examples/policy_cases.rs) calls the wallet’s `Intent::check` for 1,500 combinations of funding, amount, fee cap and fee, with seven output variants each. Lean compares all 10,500 decisions. Rattle checks the 16 selected canonical arithmetic results as generated contracts in addition to its 13 source obligations. Those models use the caller’s fee cap. The SDK independently enforces its 2,000-zatoshi ceiling, transaction structure and selected inputs. The gate must reject a flipped decision and an incorrect fee calculation. No proof process runs on the payment path.
+### Signing, proving and extraction
 
-The rows in payments.txt give funds, amount, fee cap, fee, first receiver, first value, second receiver, second value, decision. Receivers 1 and 2 are the recipient and owned change. Receiver 3 is foreign. One is approval. The theorem assumes the caller already decoded the two shielded outputs. It does not prove the Rust implementation, transaction decoder or key management correct.
+The [transfer benchmark](../engine/examples/transfer.rs) uses four proof workers. Each cold and warm phase measures 21 signings, one proof and 21 checked extractions. Cold includes proving key setup. Warm reuses the key. Throughput combines the median signing time, key setup, proof and median checked extraction. Peak working set covers the whole child process.
+
+[Transfer comparisons](transfer.py) use two balanced halves. The median ratio in each half must meet the relative limits, and the candidate median must meet the [absolute transfer limits](budgets.json). The runner starts with eight pairs, confirms a failure with at least 16 and extends an unresolved split to 28. The report retains execution order, CPU readings and raw results.
+
+## Desktop workflows
+
+The [desktop checks](desktop.py) exercise native windows with temporary profiles and loopback servers. Times include process exit. The launch probes measure different paths from opening Home.
+
+| Workflow | Time limit | UI peak working set |
+| --- | ---: | ---: |
+| Offline lab launch, first worker reply and layout | 2.5 s | 220 MiB |
+| Mainnet wallet launch | 2.5 s | 170 MiB |
+| Suite navigation | 6.5 s | 190 MiB |
+| Terminal, with checkout exercised separately | 8 s | 170 MiB |
+| Mainnet and testnet wallet replays, each | 15 s | 170 MiB |
+
+Wallet replays delay the server status reply by 400 ms. Activity and Receive must stay usable during a rescan. Payment, backup, profile and source controls stay disabled. A dispatcher pause above 250 ms fails the test.
+
+The offline lab smoke test checks responsiveness during proving, recovery, an outage and a rollback. It allows 500 ms between dispatcher ticks and 220 MiB including offscreen captures. The separate [lab process test](workflow.py) requires a first status within one second, at most 16 ms of idle CPU in half a second and at most 10,000 bytes for one confirmed session. It also checks duplicate authorization and a damaged block marker.
+
+The [payment replay](payment_replay.py) gives the packaged wallet worker 60 seconds for profile creation, proof generation, recovery, interrupted submission and balance checks. Only a loopback server receives the synthetic transaction. The release rebuild repeats the workflow.
+
+## Payment proofs and editor
+
+The [policy matrix](../core/examples/policy_cases.rs) runs seven output variants for each of 1,500 combinations of funding, amount, fee cap and fee. [Lean](../proofs/Review.lean) compares all 10,500 Rust decisions. [Rattle](../proofs/change.rt) checks 13 arithmetic obligations with Z3 and 16 selected Rust results. The [proof checks](proofs.py) must reject an altered decision and an incorrect fee calculation. The models assume decoded outputs and a caller-supplied fee cap. The SDK separately checks the transaction and applies its 2,000-zatoshi ceiling. Proof tools stay outside the wallet's payment path.
+
+Each [fixture row](../fixtures/payments.txt) lists funds, amount, fee cap, fee, two receiver and value pairs, then the decision. Receivers 1, 2 and 3 mean recipient, owned change and foreign receiver. Decision 1 means approval.
+
+The [editor checks](playground.py) cover compiler changes, process isolation, invalid drafts, cancellation and stale results. First render must take at most 2.5 seconds from managed startup, compiler verification at most 20 seconds and cancellation at most one second. The UI working set cap is 200 MiB.
+
+| Example | First test | Next two tests, each | Job peak commit |
+| --- | ---: | ---: | ---: |
+| Lean | 3 s | 2 s | 600 MiB |
+| Rattle | 1 s | 500 ms | 64 MiB |
+
+## Package integrity
+
+The desktop, wallet and lab have independent versions. The [wallet policy manifest](../testnet/policy/Cargo.toml) keeps the shared source inside Cargo's workspace dependency graph so the crate identifier stays stable across checkout paths. The gate compares both policy manifests.
+
+The [release step](release.py) checks the candidate's report, rebuilds the desktop, CLI and editor from source and compares digests. The developer CLI verifies the ZIP against the rebuilt archive. Its tests include a damaged file, a missing file and a mismatched digest. The editor and compiler copies stay outside the desktop ZIP.
