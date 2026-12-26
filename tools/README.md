@@ -19,7 +19,9 @@ Run these commands from the repository root. Start with the [Windows prerequisit
 
 Install `grpcio` for loopback replay. The [compiler setup](../playground/README.md#build-and-check) pins Lean 4.37.0, Rattle 0.4.0 and Z3 5.1.0.
 
-The gate and SDK checks use the checkout's own `target` directory by default. Set `zec.cargoHome` in local Git config to share downloaded dependencies. If you set an external build directory with `zec.target` or `CARGO_TARGET_DIR`, each checkout gets a separate subdirectory. This prevents an older checkout's SDK from being linked into a newer wallet. The first run with an existing shared directory will rebuild the artifacts. The local Git setting takes precedence.
+The gate and SDK checks use the checkout's own `target` directory by default. Set `zec.cargoHome` in local Git config to share downloaded dependencies. If you set an external build directory with `zec.target` or `CARGO_TARGET_DIR`, each checkout gets a separate subdirectory. The local Git setting takes precedence.
+
+Historical CLI and workload builds use separate Cargo targets under `target/refs` for each reference commit. This keeps older artifacts out of the candidate build, including on the next run. The first build of each reference takes longer. Compilation stays outside the measured intervals.
 
 The gate stores local reports and reference executables under `.git/zec-gate`. Keep each accepted report with its matching binaries. The desktop comparison checks their hashes before timing. Follow the [reference setup](../docs/verification.md#interpret-the-results) before running comparisons on a new machine.
 

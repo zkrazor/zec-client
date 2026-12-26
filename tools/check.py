@@ -149,7 +149,7 @@ def check_payment(folder, target, package):
 
 def build(folder, target):
     checked("cargo", "build", "--quiet", "--locked", "--release", "--workspace",
-            "--examples", cwd=folder)
+            "--examples", cwd=folder, env=dict(os.environ, CARGO_TARGET_DIR=str(target)))
     return target / "release/examples"
 
 
@@ -169,6 +169,7 @@ def binaries(rev, head, cache, target):
             checked("git", "archive", "--format=zip", "-o", archive, rev)
             with zipfile.ZipFile(archive) as z:
                 z.extractall(path)
+            target = target / "refs" / rev[:16]
         else:
             path = ROOT
         compiled = build(path, target)

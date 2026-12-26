@@ -46,6 +46,39 @@ class GateTests(unittest.TestCase):
                     stale.write_bytes(b"old SDK")
                     self.assertFalse((Path(str(b) + suffix) / "release" / "lib.rlib").exists())
 
+    def test_archived_revisions_build_outside_the_candidate_target(self):
+        import tempfile
+        import zipfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import check
+        import commands
+
+        targets = []
+
+        def run(args, **kwargs):
+            if args[0] == "git":
+                with zipfile.ZipFile(args[4], "w") as z:
+                    z.writestr("tools/budgets.json", "{}")
+            else:
+                self.assertEqual(args[0], "cargo")
+                targets.append(Path(kwargs["env"]["CARGO_TARGET_DIR"]))
+                if "zec-cli" in args:
+                    folder = targets[-1] / "release"
+                    folder.mkdir(parents=True)
+                    (folder / "zec.exe").touch()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target, exe = root / "target", root / "zec.exe"
+            exe.touch()
+            ref, head = "a" * 40, "b" * 40
+            with patch.object(sp, "run", side_effect=run):
+                check.binaries(ref, head, root, target)
+                with patch.object(commands, "measure", return_value={"verdict": "pass"}), patch("builtins.print"):
+                    commands.gate(root, target, root, head, ref, lambda op, *args: ref if op == "log" else "", {}, exe)
+            self.assertEqual(targets, [target / "refs" / ref[:16], target / "refs" / (ref[:16] + "-sdk")])
+
     def test_playground_checks_every_sample(self):
         from playground import limits
         row = dict(verify_ms=900, ready_ms=620, cancel_ms=40, ui_peak_bytes=140000000)

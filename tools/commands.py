@@ -104,7 +104,7 @@ def gate(root, target, cache, head, prev, git, case, exe):
                        check=True, cwd=root)
                 with zipfile.ZipFile(folder / "src.zip") as archive:
                     archive.extractall(src)
-                reference = build(src, target, folder / "bin")
+                reference = build(src, target / "refs" / ref[:16], folder / "bin")
                 receipt = cache / (ref + ".json")
                 if receipt.exists():
                     old = json.loads(receipt.read_text())
