@@ -108,11 +108,17 @@ The user reviews the signed terms before revealing the deposit address. The inst
 
 ## Check a deposit
 
-Open **Swap / Bridge**, expand **Track an existing 1Click deposit** and use the deposit address and memo from an existing provider receipt. The endpoint sees your IP and can associate your lookup with that route. The request can appear in the provider's logs. Never enter a wallet key or recovery phrase. The partner credential field is for quotes only.
+Open **Swap / Bridge** and choose **Track & history**. Enter the 1Click deposit address and its memo if required. Confirm one lookup. The provider sees your IP and can associate the request with that route. Never enter a wallet key or recovery phrase.
 
 **Track deposit** carries the signed receipt into the status form in memory. A returned quote must still match the signed terms, even after the sending window closes. Editing the deposit or memo discards that receipt and starts a manual lookup.
 
-Each request needs fresh consent. The panel checks the returned address, memo, Zcash route, known asset IDs and state. It labels the result as a provider report. The status endpoint is separate from the signed estimate, and a success or refund still needs confirmation in the receiving wallet. A failed or incomplete deposit is never a reason to pay again automatically. Changing the input removes the previous status. Collapsing the section or leaving the tab clears the fields.
+The [1Click report](https://docs.near-intents.org/api-reference/oneclick/check-swap-execution-status) shows amounts sent, received and refunded when available. Missing amounts are **Unreported**. Use **Next** to review the origin and destination transaction IDs. The app never opens a provider-supplied explorer link. Verify success or a refund in your wallet. Do not resend a deposit based on the report alone.
+
+### Save a receipt
+
+Choose **Save on this PC** for a signed deposit or a checked route. **Saved** opens up to 24 receipts without contacting 1Click. Each new lookup needs fresh consent. Choose **Save update** to keep the latest report. **Forget** removes a local receipt after confirmation. It cannot cancel the transfer or erase provider logs.
+
+Windows protects the local file with [DPAPI](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.protecteddata.protect) under the current user. Anyone using that Windows account can open it, including while the Zcash wallet is locked. The file is separate from wallet backups. It holds the deposit address, memo, pair, time, original signature when present and the last saved report. It excludes the partner key, payout and refund addresses. A signed receipt requires the same verified quote on the next lookup. Saved receipts never reopen payment instructions.
 
 ### What a shielded payout can expose
 
