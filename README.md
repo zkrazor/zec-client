@@ -3,10 +3,11 @@
 </p>
 <h1 align="center">ZEC Client</h1>
 <p align="center">
-  A performance-first Zcash desktop client for shielded payments, chain analytics and market tools.
+  A performance-first Zcash desktop client for shielded payments, portfolios and on-chain markets.
 </p>
 <p align="center">
   <a href="#build-and-run">Build</a> ·
+  <a href="FIRST-RUN.md">First run</a> ·
   <a href="#explore-the-terminal">Terminal</a> ·
   <a href="#verify-a-payment-offline">Payment lab</a> ·
   <a href="testnet/sdk/README.md">Rust SDK</a> ·
@@ -20,15 +21,27 @@
 
 > [!WARNING]
 > **Windows x64 · 0.1.0-beta.9 · Unreleased**
-> Home opens with mainnet selected. Mainnet transactions spend real ZEC. The software is unsigned, experimental and unaudited. Use disposable profiles with `--testnet` or `--lab` for evaluation. See [verification status](#verification-status) for the scope of the mainnet checks.
+>
+> Home opens on mainnet. Transactions there spend real ZEC. This development build is unsigned, experimental and unaudited. Start with `--lab` for offline evaluation or `--testnet` for test coins. [Windows release checks remain open.](#windows-verification)
 
-![Home with an empty local wallet list, shortcuts and no market feed loaded](docs/mainnet.png)
+![ZEC Client Home showing three locked example wallets, a ZEC price chart and shortcuts to NFTs, swaps and trading pairs](docs/mainnet.png)
 
-ZEC Client downloads compact blocks and checks them for payments on your machine. Bring your own local indexer or authorize the named public server for one action. If your local server goes down, the wallet pauses. It keeps the last committed checkpoint and waits for your decision. During a scan you can still copy the receive address and read saved activity.
+*Home with example profiles and an optional Coinbase Exchange snapshot. Both market screenshots were captured on 26 December 2026.*
+
+ZEC Client scans compact blocks on your machine and signs payments locally. Use your own lightwalletd server or approve the displayed public server for one action. If the local server goes down, the wallet keeps its last checkpoint and asks before switching. You can still read saved activity and copy your receive address during a scan.
+
+The desktop keeps **Home, Wallet, Terminal, NFTs, Lab and Testnet** in one window. Switch with **Ctrl+1** through **Ctrl+6**. Press **Ctrl+L** to lock both wallets, clear private terminal fields and close checkout.
 
 ## Build and run
 
-Install [Git](https://git-scm.com/install/windows), [Python](https://www.python.org/downloads/windows/) 3.9 or newer, [Rust](https://rustup.rs/) 1.100.1 with the x64 MSVC toolchain, the [Windows SDK and MSVC C++ build tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/), and the [x64 .NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) **10.0.405**. The SDK version is pinned for the [desktop](desktop/global.json) and [checkout](checkout/global.json) projects. Embedded sign-in requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). The build restores its pinned SDK through NuGet.
+Use a Windows x64 machine with the following tools.
+
+| Tool | Requirement |
+| --- | --- |
+| [Git](https://git-scm.com/install/windows) and [Python](https://www.python.org/downloads/windows/) | Git for Windows and Python 3.9 or later |
+| [Rust](https://rustup.rs/) | 1.100.1 with the x64 MSVC toolchain, [C++ build tools and Windows SDK](https://visualstudio.microsoft.com/visual-cpp-build-tools/) |
+| [.NET SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) | x64 version **10.0.405** pinned by [desktop](desktop/global.json) and [checkout](checkout/global.json) |
+| [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) | Required for embedded marketplace sign-in |
 
 Run these commands in PowerShell. The last line opens the offline lab with synthetic funds. Omit `--lab` to open Home.
 
@@ -39,7 +52,7 @@ python tools/build.py
 .\target\ZecClient\ZecClient.exe --lab
 ```
 
-The build fetches both locked Rust dependency sets and assembles the desktop, checkout and all three Rust executables in `target\ZecClient`. Keep this directory together. To run the unsigned build on another Windows x64 machine, install the .NET 10 Desktop Runtime there. No node, API key or theorem prover is required to run the lab.
+The build fetches both locked Rust dependency sets, restores WebView2 through NuGet and assembles the desktop, checkout and all three Rust executables in `target\ZecClient`. Keep this directory together. To run the unsigned build on another Windows x64 machine, install the .NET 10 Desktop Runtime there. No node, API key or theorem prover is required to run the lab.
 
 | Start from the build directory | What opens | Network activity |
 | --- | --- | --- |
@@ -51,36 +64,35 @@ The build fetches both locked Rust dependency sets and assembles the desktop, ch
 
 ## Explore the terminal
 
-Choose **Terminal** in the sidebar or run `.\target\ZecClient\ZecClient.exe --terminal` from the repository root. The terminal opens offline without loading a wallet. Load a snapshot on demand. On Network, Markets, Portfolio, Venues and Curves, you can also enable one-minute updates for the current data source. On Venues this refreshes only the selected pool's chart and trades.
+Open **Terminal** with **Ctrl+3**. It starts offline and works with the wallet locked. Choose **Markets** and select **24 hours** or **30 days** to load a chart. Drag between closes to measure a move, Shift-click to mark a price and right-click to clear. Amounts entered for conversion stay local.
+
+![Terminal Markets showing the hourly ZEC/USD chart, last price, daily range and local conversion fields](docs/terminal.png)
+
+Network, Markets, Portfolio, Venues and Curves support optional one-minute updates. On Venues, only the selected pool's chart and trades refresh. Switching pages or a failed automatic refresh stops polling.
 
 | View | What you can do | Source |
 | --- | --- | --- |
 | Network | Inspect a mainnet block, compare pool balances and check the shielded share of supply | Local Zebra RPC or one-time ZecBlock access |
 | Markets | Chart ZEC/USD, compare the price with its 24-hour range and convert an amount locally | Coinbase Exchange |
-| [Portfolio](TERMINAL.md#portfolio) | View the last ZEC scan, save public Solana addresses and compare SOL and token balances across refreshes. | Local wallet or Solana RPC |
-| Venues | Check bridged ZEC supply, pool charts, recent trades and perpetual funding. Compare Solana swap estimates. | Solana RPC, GeckoTerminal, Hyperliquid and Jupiter |
+| [Portfolio](TERMINAL.md#portfolio) | Keep native and bridged ZEC separate, save public Solana addresses and compare balances between readings | Local wallet or Solana RPC |
+| [Venues](TERMINAL.md#venues) | Check bridged ZEC supply, pool charts, recent trades and perpetual funding. Compare Solana swap estimates. | Solana RPC, GeckoTerminal, Hyperliquid and Jupiter |
 | [Curves](TERMINAL.md#curves) | Check Pump.fun curves priced in bridged ZEC, inspect reserves and estimate impact. Browse [launches and runes](TERMINAL.md#launches-and-runes). | GeckoTerminal, Solana RPC and ZecTerminal |
-| [Swap / Bridge](TERMINAL.md#check-a-deposit) | Preview rates, review signed deposit terms and check reported transfers and refunds. Save receipts locally if needed. | NEAR Intents 1Click |
+| [Swap / Bridge](TERMINAL.md#external-wallet-orders) | Preview rates, review signed deposit terms, track reported transfers and refunds, and save receipts locally | NEAR Intents 1Click |
+| [NFTs](TERMINAL.md#collectibles) | Browse zkSNARKs, inspect traits and fixed asks, and review an order in the experimental checkout | Zilk Road |
 | [Privacy](TERMINAL.md#address-privacy) | Inspect Zcash receivers or check what a Solana or Ethereum address can reveal | Local |
-| NFTs | Browse zkSNARKs, inspect traits and fixed asks, open the [experimental checkout](TERMINAL.md#collectibles) | Zilk Road |
-| Payments | Generate a ZIP 321 payment request and QR code | Local |
+| [Payments](TERMINAL.md#payment-requests) | Generate a ZIP 321 payment request and QR code | Local |
 
 Invoices show ZEC on mainnet, TAZ on testnet and synthetic ZEC on regtest. Verify the network, amount and recipient before sharing a request.
 
-Search the [bundled asset directory](TERMINAL.md#quote-checks) by name, network or ID. Previews use public examples. On supported routes, **Use external wallets** requests signed deposit terms for native ZEC paired with SOL, USDC or bridged ZEC on Solana. This opt-in path shares both addresses with 1Click and requires transparent Zcash. You send from an external wallet. A provider report alone cannot establish settlement. Read the [external wallet guide](FIRST-RUN.md#review-an-external-swap) before requesting terms. Funding, refund and delivery through this interface remain unverified.
+### External swaps and marketplace checkout
+
+**Swap / Bridge** searches the [bundled asset directory](TERMINAL.md#quote-checks) by name, network or ID. Previews use public examples. On supported routes, **Use external wallets** requests signed deposit terms for native ZEC paired with SOL, USDC or bridged ZEC on Solana. This opt-in path shares both addresses with 1Click and requires transparent Zcash. You send from an external wallet. A provider report alone cannot establish settlement. Read the [external wallet guide](FIRST-RUN.md#review-an-external-swap) before requesting terms. Funding, refund and delivery through this interface remain unverified.
 
 **NFTs** opens the zkSNARKs gallery and checkout in the same window. Sign in with Zilk Road, confirm the delivery account and review a fixed-price order. The wallet asks for approval to sign, then asks again before broadcast. This integration uses the marketplace’s web contract. Live order creation, deposit and delivery still need verification. A confirmed transaction alone does not prove ownership.
 
-<details>
-<summary>View the offline terminal</summary>
-
-![Network panel before choosing a local node or allowing a public lookup](docs/terminal.png)
-
-</details>
-
 ## How a payment works
 
-Open a saved profile offline with the backup passphrase. **Lock** or **Ctrl+L** clears the desktop view, including pending confirmations. The view also locks after five minutes without input or when the Windows session locks. [Local storage and recovery](PAYMENTS.md#wallet-and-recovery) describes what remains on disk.
+Start with [wallet setup and recovery](FIRST-RUN.md#create-a-wallet-and-verify-recovery). Open a saved profile offline with the backup passphrase. The wallet locks after five minutes without input or when the Windows session locks. [Local storage and recovery](PAYMENTS.md#wallet-and-recovery) describes what remains on disk.
 
 1. **Scan locally.** The wallet checks compact blocks and derives balances from the saved chain. A restored account needs a scan before spending.
 2. **Review offline.** Check the network, full address, amount, fee, total, change, transaction ID and expiry.
@@ -124,7 +136,7 @@ python tools/build.py --tools
 .\target\ZecTools\zec.exe example --reject --json
 ```
 
-From the repository root, use `.\target\ZecTools\zec.exe review --json` to read one proposal and its trusted context from standard input. The command reports payment, fee and change and omits addresses and transaction IDs. Use `.\target\ZecTools\zec.exe verify` to compare a local download against an independently trusted SHA-256 digest.
+From the repository root, use `.\target\ZecTools\zec.exe review --json` to read one proposal and its trusted context from standard input. The command reports payment, fee and change and omits addresses and transaction IDs. Use `.\target\ZecTools\zec.exe verify <archive> <sha256>` to compare a local download against an independently trusted SHA-256 digest.
 
 ## Try the proof playground
 
@@ -138,7 +150,7 @@ python tools/playground.py --check
 Select **Rattle + Z3** and choose **Run tests**. In the first test row, change the third number from `2000` to `1999` to lower the fee cap. Leave the fee at `2000` and run the tests again. The claimed change is now wrong, and the solver reports a counterexample.
 
 <details>
-<summary>View the proof playground and theorem dependencies</summary>
+<summary>See the Lean editor and the axioms used by the example theorem</summary>
 
 ![Lean editor with separate build, test and proof results for the bundled payment example](docs/playground.png)
 
