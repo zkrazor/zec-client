@@ -13,10 +13,11 @@ using System.Threading.Tasks;
 namespace ZecClient;
 
 // The signer never calls this client. Only the terminal has network controls.
-// Every action specifies an exact destination. No redirects, proxies or cookies.
+// Every action specifies an exact destination. Ignore OS proxies, redirects and cookies.
 sealed partial class PublicData : IDisposable
 {
     readonly HttpClient client;
+    readonly bool replay;
     const string Remote = "https://api.zecblock.com/v1/";
     const string Exchange = "https://api.exchange.coinbase.com/products/ZEC-USD/";
     internal const string Near = "https://1click.chaindefuser.com/v0/quote";
@@ -24,19 +25,30 @@ sealed partial class PublicData : IDisposable
 
     internal PublicData(HttpMessageHandler? test = null)
     {
-        client = new HttpClient(test ?? new SocketsHttpHandler {
+        replay = test != null;
+        client = CreateClient(test, false);
+    }
+
+    static HttpClient CreateClient(HttpMessageHandler? test, bool viaTor)
+    {
+        var handler = test ?? new SocketsHttpHandler {
             AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
-            ConnectTimeout = TimeSpan.FromSeconds(5), MaxConnectionsPerServer = 2,
+            ConnectCallback = viaTor ? MarketRoute.Connect : null,
+            ConnectTimeout = TimeSpan.FromSeconds(viaTor ? 75 : 5), MaxConnectionsPerServer = 2,
             MaxResponseHeadersLength = 32, MaxResponseDrainSize = 0,
             PooledConnectionLifetime = TimeSpan.FromMinutes(2)
-        }) { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 1024 * 1024 };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("ZecClient/0.1");
+        };
+        var http = new HttpClient(handler) {
+            Timeout = TimeSpan.FromSeconds(viaTor ? 85 : 12), MaxResponseContentBufferSize = 1024 * 1024
+        };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("ZecClient/0.1");
+        return http;
     }
 
     public void Dispose() => client.Dispose();
 
     async Task<JsonElement> Fetch(string url, object? payload, CancellationToken token,
-        string jwt = "", string auth = "")
+        string jwt = "", string auth = "", HttpClient? connection = null)
     {
         using var message = new HttpRequestMessage(payload == null ? HttpMethod.Get : HttpMethod.Post, url);
         if (payload != null)
@@ -53,7 +65,7 @@ sealed partial class PublicData : IDisposable
                 throw new InvalidDataException();
             message.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(auth)));
         }
-        using var response = await client.SendAsync(message, token).ConfigureAwait(false);
+        using var response = await (connection ?? client).SendAsync(message, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var bytes = await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
         if (url == Near && bytes.Length > 30000) throw new InvalidDataException();
@@ -136,12 +148,25 @@ sealed partial class PublicData : IDisposable
         return n is > 0 and < 1000000000 ? n : throw new InvalidDataException();
     }
 
-    internal async Task<Market> ReadMarket(bool daily, CancellationToken token)
+    internal async Task<Market> ReadMarket(bool daily, CancellationToken token, bool directOnce = false)
     {
+        // A direct exception covers only this pair of requests. Never retry on a different route.
+        using var connection = replay ? null : CreateClient(null, !directOnce);
+        using var cancel = replay || directOnce ? default : token.Register(MarketRoute.Stop);
         int step = daily ? 86400 : 3600;
-        var ticks = Fetch(Exchange+"candles?granularity="+step, null, token);
-        var stats = Fetch(Exchange+"stats", null, token);
-        await Task.WhenAll(stats,ticks);
+        var ticks = Fetch(Exchange+"candles?granularity="+step, null, token, connection: connection);
+        var stats = Fetch(Exchange+"stats", null, token, connection: connection);
+        var pair = Task.WhenAll(stats,ticks);
+        try { await pair; }
+        catch (Exception) when (!directOnce && !token.IsCancellationRequested && stats.IsFaulted && ticks.IsFaulted &&
+            pair.Exception?.InnerExceptions.All(RouteUnavailableException.IsCause) == true)
+        {
+            throw new RouteUnavailableException();
+        }
+        catch (RouteUnavailableException)
+        {
+            throw new InvalidDataException();
+        }
         var obj = await stats;
         var history = await ticks;
         if (history.GetArrayLength() > 512) throw new InvalidDataException();

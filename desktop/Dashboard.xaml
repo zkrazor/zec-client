@@ -133,11 +133,23 @@
                   HorizontalAlignment="Right" VerticalAlignment="Center"/>
       </DockPanel>
       <Canvas x:Name="Bars" Width="354" Height="85" Margin="0,8,0,12"/>
-      <DockPanel>
-       <Button x:Name="LoadPrice" Content="Load Coinbase" Style="{StaticResource Bright}" Click="ReadPrice" DockPanel.Dock="Right" Margin="6,0,0,0"
-               ToolTip="Request the ZEC price and 24 hourly closes directly from Coinbase. Coinbase will see your IP address."/>
-       <TextBlock Text="Refresh shares your IP" Style="{StaticResource Dim}" FontSize="13"/>
-      </DockPanel>
+      <Grid>
+       <DockPanel x:Name="PriceActions">
+        <Button x:Name="LoadPrice" Content="Load via Tor" Style="{StaticResource Bright}" Click="ReadPrice" DockPanel.Dock="Right"
+                ToolTip="Get the ZEC price and 24 hourly closes through Tor. First connection may take a minute."/>
+        <Button x:Name="DirectOption" Content="Other options" Style="{StaticResource Small}" Visibility="Collapsed"
+                Click="ReviewDirect" HorizontalAlignment="Left" DockPanel.Dock="Left"/>
+        <Button x:Name="StopPrice" Content="Cancel" Style="{StaticResource Small}" Visibility="Collapsed"
+                Click="StopPriceClick" HorizontalAlignment="Left" DockPanel.Dock="Left"/>
+        <TextBlock x:Name="PriceNote" Text="Coinbase Exchange" Style="{StaticResource Dim}" FontSize="13"/>
+       </DockPanel>
+       <DockPanel x:Name="DirectReview" Visibility="Collapsed">
+        <Button Content="Cancel" Style="{StaticResource Small}" Click="CancelDirect" DockPanel.Dock="Right"/>
+        <Button x:Name="ConnectOnce" Content="Connect once" Style="{StaticResource Small}" Click="ReadPrice"
+                DockPanel.Dock="Right" Margin="0,0,4,0" ToolTip="Only this price and chart request will connect directly."/>
+        <TextBlock Text="Coinbase will see your IP." Style="{StaticResource Dim}" TextWrapping="Wrap" FontSize="13"/>
+       </DockPanel>
+      </Grid>
      </StackPanel>
     </Grid>
    </Border>

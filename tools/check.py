@@ -138,6 +138,21 @@ def build_testnet(folder, target):
                     target/"release/zec-wallet.exe")
 
 
+def build_route(folder, target, verify=False):
+    out = target / "transport"
+    env = dict(os.environ, CARGO_TARGET_DIR=str(out))
+
+    def cargo(*args):
+        checked("cargo", *args, cwd=folder / "transport", env=env)
+
+    if verify:
+        cargo("fmt", "--all", "--", "--check")
+        cargo("clippy", "--quiet", "--locked", "--release", "--all-targets", "--", "-D", "warnings")
+        cargo("test", "--quiet", "--locked", "--release")
+    cargo("build", "--quiet", "--locked", "--release")
+    shutil.copyfile(out / "release/zec-route.exe", target / "release/zec-route.exe")
+
+
 def check_payment(folder, target, package):
     import payment_replay
     testnet_cargo(folder, target, "build", "--quiet", "--locked", "--release", "--example", "synthetic")
@@ -205,6 +220,7 @@ def gate(report, cache, scratch):
     testnet_cargo(ROOT,target,"fmt","--all","--","--check")
     testnet_cargo(ROOT,target,"clippy","--quiet","--locked","--release","--workspace","--all-targets","--","-D","warnings")
     build_testnet(ROOT,target)
+    build_route(ROOT, target, verify=True)
     report["session"]=workflow.exercise(lab, scratch)
     os.environ["ZEC_SCAN_FIXTURE"]=str(scratch/"1")
     main = "refs/heads/main"

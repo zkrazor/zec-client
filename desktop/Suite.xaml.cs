@@ -224,6 +224,7 @@ public partial class Suite : Window
         terminal?.LeaveTool();
         terminal?.ClearWalletData();
         overview?.Conceal();
+        MarketRoute.Stop();
         EndCheckout();
         Go("Home");
         locking = false;
@@ -245,6 +246,7 @@ public partial class Suite : Window
         closed = true;
         StopWatchingSession();
         overview?.Close();
+        MarketRoute.Stop();
         checkout?.Dispose();
         terminal?.Close();
         main?.Close();

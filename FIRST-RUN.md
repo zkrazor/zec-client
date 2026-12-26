@@ -45,9 +45,17 @@ The backup passphrase protects the seed. Viewing keys, amounts, addresses, walle
 
 Keep profiles on a local disk. On the Windows system drive, SQLite uses a write-ahead log for wallet sync. Leave the `-wal` and `-shm` files beside the database. A recent scan can still be in the log. Use **Save backup** and **Restore** to move a wallet.
 
+## Price privacy
+
+Home starts offline. Choose **Load via Tor** to request the latest ZEC price and 24 hourly closes from Coinbase. The first connection can take a minute. Coinbase sees the Tor exit IP and the requested market. Your network can see a connection to Tor. No wallet balance or address is sent.
+
+If Tor cannot connect, Home keeps the last price and time. **Retry via Tor** starts another protected request. To share your IP with Coinbase for that refresh, choose **Other options**, then **Connect once**. The exception ends on success, cancellation or failure. The next refresh uses Tor again. A service refusal does not enable the exception.
+
+The Tor worker stores network state under `%LOCALAPPDATA%\ZecClient\Tor`. Locking the suite or closing the app stops the worker. This feature covers price charts only.
+
 ## Open the terminal
 
-Open **Terminal** from the sidebar. It starts offline. Every provider sees your IP when you request data. On Network, Markets, Portfolio, Venues and Curves, **Update every minute** polls the last successfully loaded source while the page is open. **Stop updates** ends polling. Changing pages or a failed automatic refresh also stops it.
+Open **Terminal** from the sidebar. It starts offline. Coinbase price charts use Tor. Other public data providers can see your IP when you request data. On Network, Markets, Portfolio, Venues and Curves, **Update every minute** polls the last successfully loaded source while the page is open. **Stop updates** ends polling. Changing pages or a failed automatic refresh also stops it.
 
 - **Network** reads mainnet statistics from a local Zebra-compatible JSON-RPC endpoint. The optional local cookie field accepts the full username and password pair from your RPC cookie. Use it only with your trusted loopback port. **Allow once** reads ZecBlock for one update, including the previous height if needed to match the checkpoint. Each block lookup names its source. Data is reported by that source. An older or conflicting checkpoint is rejected. Restart the client to discard the in-memory checkpoint after investigating a reorg.
 - **Markets** loads ZEC/USD snapshots on demand from Coinbase Exchange. Choose **24 hours** or **30 days** for the chart. The range beside it always covers the last 24 hours. Type an amount to see its approximate value. The amount stays on your computer. Drag between closing prices to measure a move. Shift-click to mark a price level. Right-click to clear marks. New readings reset the chart.

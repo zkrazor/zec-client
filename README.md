@@ -26,7 +26,7 @@
 
 ![ZEC Client Home showing three locked example wallets, a ZEC price chart and shortcuts to NFTs, swaps and trading pairs](docs/mainnet.png)
 
-*Home with example profiles and an optional Coinbase Exchange snapshot. Both market screenshots were captured on 26 December 2026.*
+*Home with example profiles. Both market screenshots show Coinbase Exchange data loaded over Tor on 26 December 2026.*
 
 ZEC Client scans compact blocks on your machine and signs payments locally. Use your own lightwalletd server or approve the displayed public server for one action. If the local server goes down, the wallet keeps its last checkpoint and asks before switching. You can still read saved activity and copy your receive address during a scan.
 
@@ -52,7 +52,7 @@ python tools/build.py
 .\target\ZecClient\ZecClient.exe --lab
 ```
 
-The build fetches both locked Rust dependency sets, restores WebView2 through NuGet and assembles the desktop, checkout and all three Rust executables in `target\ZecClient`. Keep this directory together. To run the unsigned build on another Windows x64 machine, install the .NET 10 Desktop Runtime there. No node, API key or theorem prover is required to run the lab.
+The build fetches the locked Rust workspaces, restores WebView2 through NuGet and assembles the desktop, checkout and four Rust executables in `target\ZecClient`. Keep this directory together. To run the unsigned build on another Windows x64 machine, install the .NET 10 Desktop Runtime there. No node, API key or theorem prover is required to run the lab.
 
 | Start from the build directory | What opens | Network activity |
 | --- | --- | --- |
@@ -63,6 +63,8 @@ The build fetches both locked Rust dependency sets, restores WebView2 through Nu
 | `ZecClient.exe --terminal` | [Terminal](TERMINAL.md) with address inspection, QR requests, public chain data and external swaps | Local tools work offline. Live data is opt-in. |
 
 ## Explore the terminal
+
+Home and Terminal use Tor by default for Coinbase price charts. The first request starts a separate [Arti worker](transport/src/main.rs) and may take a minute. A failed connection pauses the refresh. Only Home can offer a [one-time direct connection](FIRST-RUN.md#price-privacy). **This protection covers Coinbase charts only.** Other public providers and wallet servers can still see your IP.
 
 Open **Terminal** with **Ctrl+3**. It starts offline and works with the wallet locked. Choose **Markets** and select **24 hours** or **30 days** to load a chart. Drag between closes to measure a move, Shift-click to mark a price and right-click to clear. Amounts entered for conversion stay local.
 
@@ -213,6 +215,7 @@ The Home probe recorded zero managed network attempts. It covers the desktop pro
 | [lab](lab/src) | Drive the offline CLI, sessions and simulated outages |
 | [testnet](testnet/src) | Scan, recover, sign, submit and reconcile on both networks |
 | [desktop](desktop) | Windows interface and process boundaries |
+| [transport](transport/src/main.rs) | Open Coinbase price streams through Tor on demand |
 | [checkout](checkout) | Embedded account verification and fixed-price Zilk Road orders |
 | [terminal](terminal/src) | Decode receivers, build ZIP 321 requests and verify signed quotes |
 | [playground](playground/README.md) | Edit, test and inspect custom proof models in a separate application |

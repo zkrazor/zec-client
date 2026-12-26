@@ -9,7 +9,7 @@ Home, Wallet, Terminal, NFTs, Lab and Testnet share one Windows application. Che
 | Read local node | HTTP on 127.0.0.1 at the chosen port | getblockchaininfo, optional getblockhash and optional Basic cookie |
 | Allow once | [ZecBlock](https://zecblock.com/docs.md) over HTTPS | Mainnet data and the previous checkpoint height when advancing |
 | Look up a block | Last named data source | Height, used for getblock or a public block request |
-| Market interval | Coinbase Exchange | ZEC-USD stats and selected candle interval |
+| Market interval | Coinbase Exchange through Tor | Exit IP, ZEC-USD stats and selected candle interval |
 | ZEC perpetual | [Hyperliquid](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals) | Public perpetual market contexts, no account ID |
 | Public portfolio | Solana [account info](https://solana.com/docs/rpc/http/getaccountinfo) and [token accounts](https://solana.com/docs/rpc/http/gettokenaccountsbyowner) | A Solana wallet address, two token program IDs and the connection IP. No Zcash wallet information. |
 | Solana pools | [GeckoTerminal](https://www.geckoterminal.com/dex-api) | Bridged ZEC mint and requested results page |
@@ -28,7 +28,11 @@ Home, Wallet, Terminal, NFTs, Lab and Testnet share one Windows application. Che
 | Read an incoming memo | Selected lightwalletd server | One transaction ID and the connection IP |
 | Address or invoice | Local process only | No remote data |
 
-Network, Markets, Portfolio, Curves and the selected pool under Venues can refresh once a minute after an explicit request. For a pool, only its prices and trades refresh. Switching pools or opening a Jupiter quote stops that watch. Changing views, stopping updates or a failed refresh ends polling. Requests are bounded and cancellable. The terminal's HTTP data client bypasses proxies and follows no redirects. Embedded sign-in uses WebView2 networking and the merchant's own page resources. Portfolio clears the active lookup when you leave. Saved accounts and swap receipts persist separately under your Windows account. Snapshots are not consensus verification or wallet synchronization. A server can report inaccurate data. Loopback authentication is for a trusted local service only. Never expose that RPC port publicly.
+Network, Markets, Portfolio, Curves and the selected pool under Venues can refresh once a minute after an explicit request. For a pool, only its prices and trades refresh. Switching pools or opening a Jupiter quote stops that watch. Changing views, stopping updates or a failed refresh ends polling. Requests are bounded and cancellable. The terminal's HTTP data client ignores system proxies and follows no redirects.
+
+Markets opens Coinbase connections with [Arti](https://docs.rs/arti-client/0.49.0/arti_client/). The desktop creates a separate Windows pipe for each connection, checks the worker process and handles TLS itself. The worker accepts only a pipe suffix and connects to the fixed Coinbase Exchange hostname on port 443. DNS for that hostname stays inside Tor. A failed refresh never switches to a direct connection. The [Home exception](FIRST-RUN.md#price-privacy) cannot authorize a Terminal update.
+
+Other public data requests connect directly. Embedded sign-in uses WebView2 networking and the merchant's own page resources. Portfolio clears the active lookup when you leave. Saved accounts and swap receipts persist separately under your Windows account. Snapshots are separate from consensus verification and wallet synchronization. A server can report inaccurate data. Loopback authentication is for a trusted local service only. Never expose that RPC port publicly.
 
 ## Address privacy
 

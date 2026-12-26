@@ -116,14 +116,39 @@ public partial class Suite
         var quote = new Market(123, 100, 123, 100, 1000, candles, at);
         Task<Market> Failed(CancellationToken _) => Task.FromException<Market>(new IOException());
         await home.RefreshPrice(Failed);
-        check(home.PriceState.Text == "Unavailable" && home.LoadPrice.IsEnabled, "initial price outage");
+        check(home.PriceState.Text == "Unavailable" && home.LoadPrice.IsEnabled &&
+            !home.DirectOption.IsVisible, "no direct offer on a data error");
+        await home.RefreshPrice(_ => Task.FromException<Market>(new RouteUnavailableException()));
+        check(home.DirectOption.IsVisible && !home.DirectReview.IsVisible, "Tor outage pauses");
+        home.DirectOption.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        check(home.DirectReview.IsVisible && !home.LoadPrice.IsVisible, "separate direct connection review");
+        s.Go("Terminal", 2);
+        s.Go("Home");
+        check(!home.DirectReview.IsVisible && !home.DirectOption.IsVisible && home.LoadPrice.IsVisible,
+            "navigation discards direct option");
+        await home.RefreshPrice(Failed, directOnce: true);
+        check(!home.DirectOption.IsVisible && (string)home.LoadPrice.Content == "Retry via Tor",
+            "direct failure returns to Tor");
+        await home.RefreshPrice(_ => Task.FromResult(quote), directOnce: true);
+        check(home.PriceNote.Text == "Direct once" && (string)home.LoadPrice.Content == "Refresh via Tor",
+            "direct success returns to Tor");
         await home.RefreshPrice(_ => Task.FromResult(quote));
+        check(home.PriceNote.Text == "Coinbase via Tor", "protected price");
         var bar = home.Bars.Children[0];
         var price = home.Price.Text;
         var timestamp = home.PriceState.Text;
         await home.RefreshPrice(Failed);
         check(home.Price.Text == price && home.Bars.Children[0] == bar &&
             home.PriceState.Text == timestamp.Replace("Updated", "Paused") && home.LoadPrice.IsEnabled, "retain dated price");
+        var delayed = new TaskCompletionSource<Market>();
+        var cancelling = home.RefreshPrice(token => {
+            token.Register(() => delayed.TrySetCanceled(token));
+            return delayed.Task;
+        });
+        check(home.StopPrice.IsVisible, "price cancellation available");
+        home.StopPrice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await cancelling.WaitAsync(TimeSpan.FromSeconds(1));
+        check(home.LoadPrice.IsEnabled && !home.StopPrice.IsVisible && home.Price.Text == price, "price cancellation");
         var prior = new TaskCompletionSource<Market>();
         CancellationToken first = default;
         var pending = home.RefreshPrice(token => { first = token; return prior.Task; });

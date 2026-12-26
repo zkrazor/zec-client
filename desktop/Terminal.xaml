@@ -157,7 +157,7 @@
          </StackPanel>
          <TextBlock Style="{StaticResource Title}" Text="Price history"/>
         </DockPanel>
-        <TextBlock Grid.Row="1" Style="{StaticResource Detail}" Margin="0,12,46,0" Text="Coinbase sees your IP and time range."/>
+        <TextBlock Grid.Row="1" Style="{StaticResource Detail}" Margin="0,12,46,0" Text="Coinbase through Tor. No direct retry."/>
        <Grid Grid.Row="2" MinHeight="265" Margin="0,18,0,10">
         <Border CornerRadius="22" Background="#800B0C0F"/>
         <UniformGrid Rows="4"><Border BorderThickness="0,0,0,1" BorderBrush="#282B31"/><Border BorderThickness="0,0,0,1" BorderBrush="#282B31"/><Border BorderThickness="0,0,0,1" BorderBrush="#282B31"/><Border BorderThickness="0,0,0,1" BorderBrush="#282B31"/></UniformGrid>

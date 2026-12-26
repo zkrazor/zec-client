@@ -15,10 +15,12 @@ def main():
     args = parser.parse_args()
     root = check.ROOT
     os.chdir(root)
-    # Fetch only versions pinned by the two lockfiles before going offline.
+    # Fetch only versions pinned by the workspace lockfiles before going offline.
     for folder in ([root / "testnet"] if args.tools else [root, root / "testnet"]):
         sp.run(["cargo", "fetch", "--locked"], cwd=folder, check=True)
     if not args.tools:
+        sp.run(["cargo", "fetch", "--locked", "--target", "x86_64-pc-windows-msvc"],
+               cwd=root / "transport", check=True)
         sp.run(["dotnet", "restore", "--locked-mode", "-p:NuGetAudit=true"], cwd="checkout", check=True)
     check.configure()
     target = root / "target"
@@ -31,6 +33,7 @@ def main():
         return
     lab = check.build_cli(target)
     check.build_testnet(root, target)
+    check.build_route(root, target)
     with tempfile.TemporaryDirectory(dir=target) as tmp:
         package = Path(tmp) / "ZecClient"
         desktop.build(lab, package)

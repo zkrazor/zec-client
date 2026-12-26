@@ -17,7 +17,7 @@ CHECKOUT = ("ZecCheckout.exe", "ZecCheckout.dll", "ZecCheckout.deps.json", "ZecC
             "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.Wpf.dll",
             "WebView2Loader.dll", "WebView2-LICENSE.txt", "WebView2-NOTICE.txt")
 FILES = CHECKOUT + ("ZecClient.exe","ZecClient.dll","ZecClient.deps.json","ZecClient.runtimeconfig.json",
-         "zec-lab.exe","zec-inspect.exe","zec-wallet.exe","FIRST-RUN.md")
+         "zec-lab.exe","zec-inspect.exe","zec-wallet.exe","zec-route.exe","FIRST-RUN.md")
 VERSION = "0.1.0-beta.9"
 WALLET_VERSION = "0.1.0-beta.9"
 LAB_VERSION = "0.1.0-beta.3"
@@ -43,6 +43,9 @@ def build(lab, package):
     shutil.copyfile(lab,package/"zec-lab.exe")
     shutil.copyfile(lab.with_name("zec-inspect.exe"),package/"zec-inspect.exe")
     shutil.copyfile(lab.with_name("zec-wallet.exe"),package/"zec-wallet.exe")
+    shutil.copyfile(lab.with_name("zec-route.exe"),package/"zec-route.exe")
+    if sp.check_output([package/"zec-route.exe","--version"],text=True,timeout=5).strip()!="zec-route 0.1.0":
+        raise ValueError("wrong market worker version")
     if sp.check_output([package/"zec-wallet.exe","--version"],text=True).strip()!="zec-wallet "+WALLET_VERSION:
         raise ValueError("wrong wallet version")
     shutil.copyfile("FIRST-RUN.md",package/"FIRST-RUN.md")

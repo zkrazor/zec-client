@@ -114,10 +114,10 @@ public partial class Terminal : UserControl
         if (SearchButton!=null && !publicSource) SearchButton.IsEnabled=false;
     }
 
-    async Task Run(string label, string rejected, Func<CancellationToken,Task<string>> action)
+    async Task Run(string label, string rejected, Func<CancellationToken,Task<string>> action, int timeoutSeconds = 20)
     {
         if (pending!=null || closed) return;
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
         pending = stop;
         Pages.IsEnabled = false;
         CancelButton.Visibility = Visibility.Visible;
@@ -128,6 +128,7 @@ public partial class Terminal : UserControl
             if (!closed && !stop.IsCancellationRequested) Status.Text = result;
         }
         catch (OperationCanceledException) { Status.Text = "Request cancelled or timed out. No retry."; }
+        catch (RouteUnavailableException) { Status.Text = "Tor unavailable. Updates paused. Retry to reconnect privately."; }
         catch (HttpRequestException e)
         {
             Status.Text = e.StatusCode switch
@@ -206,7 +207,7 @@ public partial class Terminal : UserControl
     });
 
     async void MarketsClick(object sender, RoutedEventArgs e) { StopWatching(); await ReadMarket(sender == MonthRange); }
-    Task ReadMarket(bool daily) => Run("Loading Coinbase candles…","Market data is stale, incomplete or invalid.",async token =>
+    Task ReadMarket(bool daily) => Run("Connecting to Coinbase through Tor…","Price refresh paused. Check Tor or retry later.",async token =>
     {
         PriceWatch.IsEnabled=false;
         var m=await data.ReadMarket(daily,token);
@@ -237,8 +238,8 @@ public partial class Terminal : UserControl
         ChartHint.Visibility=Visibility.Collapsed;
         ChartSpan.Text=$"{(daily?"DAILY":"HOURLY")}    /    {m.Candles[0].Time:MMM dd HH:mm} - {m.Candles[^1].Time:MMM dd HH:mm} UTC    /    AS OF {m.At:HH:mm:ss}";
         ShowValue();
-        return "Drag to measure. Shift-click to mark a price. Right-click to clear. The latest candle is still open.";
-    });
+        return "Coinbase via Tor. Drag to measure. Shift-click to mark a price. Right-click to clear.";
+    }, timeoutSeconds: 90);
 
     void WatchChanged(object sender,TextChangedEventArgs e) => ShowValue();
     void ShowValue()

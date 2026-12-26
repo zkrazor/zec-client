@@ -57,9 +57,11 @@ def release(destination):
             os.environ["CARGO_TARGET_DIR"]=str(root/"target")
             lab=check.build_cli(root/"target")
             check.build_testnet(source,root/"target")
+            check.build_route(source,root/"target")
             rebuilt=desktop.build(lab,package)
             require_matching(expected,rebuilt)
             desktop.run(package,root,"smoke")
+            desktop.home_test(package,root)
             desktop.suite_test(package,root)
             desktop.terminal_test(package,root)
             desktop.testnet_test(package,root)
@@ -89,6 +91,7 @@ def release(destination):
         require_matching(expected,{name:desktop.sha(destination/"ZecClient"/name) for name in desktop.FILES})
         report["rebuild"]=dict(archive_sha256=desktop.sha(asset),lock_sha256=desktop.sha(Path("Cargo.lock")),
                                 testnet_lock_sha256=desktop.sha(Path("testnet/Cargo.lock")),
+                                transport_lock_sha256=desktop.sha(Path("transport/Cargo.lock")),
                                 files=rebuilt,scope="same Windows host, new source and target directories")
         (destination/"evidence.json").write_text(json.dumps(report,indent=2)+"\n")
         tools = destination / "ZecTools"

@@ -29,7 +29,7 @@ public partial class Terminal
         else if (target == "market" && market != null && PriceWatch.IsEnabled)
         {
             PriceWatch.Content = "Stop updates";
-            Status.Text = "Checking Coinbase every minute while Markets is open.";
+            Status.Text = "Checking Coinbase through Tor every minute while Markets is open.";
         }
         else if (target == "portfolio" && portfolio?.Watch.IsEnabled == true && portfolio.Snapshot != null)
         {

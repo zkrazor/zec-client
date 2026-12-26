@@ -309,12 +309,35 @@ public partial class Dashboard : UserControl
 
     async void ReadPrice(object sender, RoutedEventArgs e)
     {
+        bool directOnce = sender == ConnectOnce;
+        if (directOnce && !DirectReview.IsVisible) return;
         using var data = new PublicData();
-        await RefreshPrice(token => data.ReadMarket(false, token));
+        await RefreshPrice(token => data.ReadMarket(false, token, directOnce), directOnce);
+    }
+
+    void ReviewDirect(object sender, RoutedEventArgs e)
+    {
+        if (!DirectOption.IsVisible) return;
+        PriceActions.Visibility = Visibility.Collapsed;
+        DirectReview.Visibility = Visibility.Visible;
+    }
+
+    void CancelDirect(object sender, RoutedEventArgs e) => ShowPriceActions(false);
+    void StopPriceClick(object sender, RoutedEventArgs e) => CancelPrice();
+
+    void ShowPriceActions(bool offerDirect)
+    {
+        PriceActions.Visibility = Visibility.Visible;
+        DirectReview.Visibility = Visibility.Collapsed;
+        StopPrice.Visibility = Visibility.Collapsed;
+        DirectOption.Visibility = offerDirect ? Visibility.Visible : Visibility.Collapsed;
+        PriceNote.Visibility = offerDirect ? Visibility.Collapsed : Visibility.Visible;
+        PriceNote.Text = "Coinbase Exchange";
     }
 
     void CancelPrice()
     {
+        ShowPriceActions(false);
         if (priceRequest is not { } request) return;
         priceRequest = null;
         PriceState.Text = priceTime == null ? "Offline" : $"Last   {priceTime}";
@@ -322,13 +345,16 @@ public partial class Dashboard : UserControl
         request.Cancel();
     }
 
-    internal async Task RefreshPrice(Func<CancellationToken, Task<Market>> fetch)
+    internal async Task RefreshPrice(Func<CancellationToken, Task<Market>> fetch, bool directOnce = false)
     {
         if (priceRequest != null) return;
+        ShowPriceActions(false);
         using var request = new CancellationTokenSource();
         priceRequest = request;
         LoadPrice.IsEnabled = false;
-        PriceState.Text = "Refreshing…";
+        PriceNote.Visibility = Visibility.Collapsed;
+        StopPrice.Visibility = Visibility.Visible;
+        PriceState.Text = directOnce ? "Connecting directly…" : "Connecting to Tor…";
         try
         {
             var market = await fetch(request.Token);
@@ -337,13 +363,17 @@ public partial class Dashboard : UserControl
             DrawBars(market.Candles);
             priceTime = $"{market.At.UtcDateTime:dd MMM HH:mm} UTC";
             PriceState.Text = $"Updated   {priceTime}";
-            LoadPrice.Content = "Refresh Coinbase";
+            ShowPriceActions(false);
+            PriceNote.Text = directOnce ? "Direct once" : "Coinbase via Tor";
+            LoadPrice.Content = "Refresh via Tor";
         }
-        catch (Exception)
+        catch (Exception error)
         {
             if (priceRequest != request) return;
-            PriceState.Text = priceTime == null ? "Unavailable" : $"Paused   {priceTime}";
-            LoadPrice.Content = "Retry Coinbase";
+            bool unavailable = !directOnce && error is RouteUnavailableException;
+            ShowPriceActions(unavailable);
+            PriceState.Text = priceTime != null ? $"Paused   {priceTime}" : unavailable ? "Tor unavailable" : "Unavailable";
+            LoadPrice.Content = "Retry via Tor";
         }
         finally
         {

@@ -20,7 +20,7 @@ public partial class Terminal
     {
         internal readonly List<Uri> Seen = new();
         internal string Signed = File.ReadAllText("dry.json");
-        internal bool LocalDown=true, Fork, WrongChain, Delayed;
+        internal bool LocalDown=true, Fork, WrongChain, Delayed, TorDown, MarketRefused;
         internal string Ask = "0.12500001";
         internal CurveCase Curve;
         internal int Listing = 71;
@@ -65,6 +65,12 @@ public partial class Terminal
             if (local!=(request.Headers.Authorization!=null)) Bad=true;
             if (Delayed) await Task.Delay(10000,token);
             if (local && LocalDown) throw new HttpRequestException();
+            if (u.Host == "api.exchange.coinbase.com" && TorDown)
+            {
+                if (MarketRefused && u.AbsolutePath.EndsWith("/candles", StringComparison.Ordinal))
+                    return new HttpResponseMessage(HttpStatusCode.Forbidden);
+                throw new HttpRequestException("No route", new RouteUnavailableException());
+            }
             var body=request.Content==null ? "" : await request.Content.ReadAsStringAsync(token);
             if (u.AbsoluteUri==PublicData.Near)
             {
@@ -304,6 +310,16 @@ public partial class Terminal
             Check(!app.watch.IsEnabled, "network watch stopped");
             Capture("network");
             Page(1);
+            int beforeMarket = replay.Seen.Count;
+            replay.TorDown = true;
+            await app.ReadMarket(false);
+            Check(replay.Seen.Count == beforeMarket + 2 && app.market == null && !app.PriceWatch.IsEnabled &&
+                app.Status.Text.Contains("Tor unavailable"), "price route outage never retries directly");
+            replay.MarketRefused = true;
+            await app.ReadMarket(false);
+            Check(replay.Seen.Count == beforeMarket + 4 && app.market == null &&
+                !app.Status.Text.Contains("Tor unavailable"), "a refusal cannot authorize a direct exception");
+            replay.TorDown = replay.MarketRefused = false;
             await app.ReadMarket(false);
             app.Holding.Text="2";
             Check(app.Chart.Points.Count==24 && app.Valuation.Text=="1,512.36","watch value");

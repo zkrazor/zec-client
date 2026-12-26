@@ -2,6 +2,7 @@
 /target-testnet/
 /target-sdk/
 /testnet/target/
+/transport/target/
 *.age
 *.sqlite3*
 *.zbak
