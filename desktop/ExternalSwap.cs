@@ -48,7 +48,8 @@ sealed record ExternalSwap(Route Route, string Refund, string Recipient)
     internal async Task<DepositTerms> Verify(JsonElement response, CancellationToken token)
     {
         var fields = await Inspector.Ask(new { op = "order", response }, token);
-        return await ReadSignedFields(fields, DateTimeOffset.UtcNow, token);
+        var terms = await ReadSignedFields(fields, DateTimeOffset.UtcNow, token);
+        return terms with { Signature = response.GetProperty("signature").GetString() };
     }
 
     internal async Task<DepositTerms> ReadSignedFields(JsonElement fields, DateTimeOffset now, CancellationToken token)
@@ -72,6 +73,8 @@ sealed record ExternalSwap(Route Route, string Refund, string Recipient)
 
 sealed record DepositTerms(ExternalSwap Swap, Estimate Estimate, string Deposit, string WithdrawalFee, string RefundFee)
 {
+    internal string? Signature { get; init; }
+
     // Stop showing payment instructions early to allow time for confirmation.
     internal DateTimeOffset SendBy => Swap.Route.Deadline.AddMinutes(-5);
     internal bool Active(DateTimeOffset now) => now >= Estimate.Time.AddSeconds(-30) && now < SendBy;
@@ -82,7 +85,9 @@ sealed record DepositTerms(ExternalSwap Swap, Estimate Estimate, string Deposit,
         // without reopening the payment window.
         var signed = await Inspector.Ask(new { op = "order", response }, token);
         var original = await Swap.ReadSignedFields(signed, Estimate.Time, token);
-        if (original != this) throw new InvalidDataException();
+        if (original != (this with { Signature = null }) ||
+            Signature != null && response.GetProperty("signature").GetString() != Signature)
+            throw new InvalidDataException();
     }
 }
 

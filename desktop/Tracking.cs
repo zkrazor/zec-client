@@ -85,20 +85,36 @@ sealed record RouteStatus(string State, string Origin, string Destination, DateT
 sealed partial class PublicData
 {
     internal const string StatusUrl="https://1click.chaindefuser.com/v0/status?depositAddress=";
-    internal async Task<RouteStatus> Track(string address,string memo,DepositTerms? receipt,CancellationToken token)
+    internal static void CheckDeposit(string address, string memo)
     {
         static bool Allowed(char c)=>char.IsAsciiLetterOrDigit(c)||c is ':' or '.' or '-' or '_';
         if(address.Length is <20 or >256 || !address.All(Allowed) || memo.Length>64 || !memo.All(Allowed))
             throw new InvalidDataException();
+    }
+
+    internal async Task<RouteStatus> Track(string address, string memo, DepositTerms? receipt, SavedSwap? saved,
+        CancellationToken token)
+    {
+        CheckDeposit(address, memo);
+        if (saved != null && (address != saved.Address || memo != saved.Memo)) throw new InvalidDataException();
         var url=StatusUrl+Uri.EscapeDataString(address);
         if(memo.Length>0) url+="&depositMemo="+Uri.EscapeDataString(memo);
         var result=await Fetch(url,null,token).ConfigureAwait(false);
         var status = RouteStatus.Read(result, address, memo, DateTimeOffset.UtcNow);
+        if (saved != null && !saved.Matches(status)) throw new InvalidDataException();
         if (receipt != null)
         {
             if (receipt.Deposit != address || memo != "" || status.Updated < receipt.Estimate.Time.AddSeconds(-30))
                 throw new InvalidDataException();
             await receipt.CheckReceipt(result.GetProperty("quoteResponse"), token).ConfigureAwait(false);
+        }
+        else if (saved?.Signature is string expected)
+        {
+            var response = result.GetProperty("quoteResponse");
+            if (response.GetProperty("signature").GetString() != expected) throw new InvalidDataException();
+            var fields = await Inspector.Ask(new { op = "order", response }, token).ConfigureAwait(false);
+            if (fields.GetProperty("timestamp").GetDateTimeOffset() != saved.Created ||
+                fields.GetProperty("depositAddress").GetString() != address) throw new InvalidDataException();
         }
         return status;
     }
@@ -138,7 +154,7 @@ public partial class Terminal
         OrderSlot.Content = null;
         OrderSlot.Visibility = Visibility.Collapsed;
         PreviewPane.Visibility = PreviewNote.Visibility = FeeHint.Visibility = Visibility.Visible;
-        TrackMode.Content = "Track deposit";
+        TrackMode.Content = "Track & history";
         SwapHeading.Text = "Preview a rate";
         UpdatePair();
         Status.Text = "Deposit details cleared.";
@@ -147,4 +163,8 @@ public partial class Terminal
     internal Task ReadStatus(TrackingPane pane) => pane != tracker ? Task.CompletedTask :
         Run("Checking with NEAR 1Click…", "Could not match this deposit. Check the original receipt.",
             token => pane.Lookup(data, token));
+
+    internal Task LocalReceipts(TrackingPane pane, Func<CancellationToken, Task<string>> action) =>
+        tracker != pane ? Task.CompletedTask :
+        Run("Opening local receipts…", "Could not update history. Reopen Saved and check the receipt.", action);
 }

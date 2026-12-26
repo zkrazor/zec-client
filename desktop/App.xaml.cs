@@ -89,6 +89,7 @@ public partial class App : Application
             }
             else if (e.Args[0] == "--terminal-test")
             {
+                Environment.SetEnvironmentVariable("ZEC_MAINNET_HOME", dir.FullName);
                 await Terminal.Test();
             }
             else

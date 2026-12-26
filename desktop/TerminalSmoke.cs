@@ -606,6 +606,11 @@ public partial class Terminal
                     }
                 }
             }
+            await app.TestSwapHistory(replay, tracking, Check);
+            app.ShowTracking(null);
+            tracking = app.tracker!;
+            tracking.Deposit.Text=Replay.DepositId;
+            tracking.DepositMemo.Text="123";
             replay.Memo="999";
             tracking.AllowStatus.IsChecked=true;
             await app.ReadStatus(tracking);

@@ -26,11 +26,14 @@ public partial class TrackingPane : UserControl
     void Edited(object sender, RoutedEventArgs e)
     {
         Terms = null;
+        saved = null;
         ResetReport();
     }
 
     internal void Clear()
     {
+        HideList();
+        saved = null;
         Deposit.Clear();
         DepositMemo.Clear();
         Terms = null;
@@ -48,13 +51,15 @@ public partial class TrackingPane : UserControl
         Report = null;
         AllowStatus.IsChecked = false;
         TrackState.Text = "NO LOOKUP";
-        TrackPair.Text = Terms == null ? "Swap or bridge" :
-            Terms.Swap.Route.From.Name + "  →  " + Terms.Swap.Route.To.Name;
+        Source.Text = "1Click report";
+        TrackPair.Text = saved?.Pair ?? (Terms == null ? "Swap or bridge" :
+            Terms.Swap.Route.From.Name + "  →  " + Terms.Swap.Route.To.Name);
         TrackDescription.Text = "Check one deposit. Confirm any payment in the receiving wallet.";
         TrackTime.Text = Paid.Text = Received.Text = Refunded.Text = IdLabel.Text = "";
         TransactionId.Clear();
         Numbers.Visibility = Transactions.Visibility = Visibility.Collapsed;
         EmptyArt.Visibility = Visibility.Visible;
+        UpdateActions();
     }
 
     async void CheckClick(object sender, RoutedEventArgs e) => await terminal.ReadStatus(this);
@@ -66,13 +71,15 @@ public partial class TrackingPane : UserControl
         var receipt = Terms;
         var previous = Report;
         ResetReport();
-        var status = await provider.Track(address, memo, receipt, token);
+        var stored = saved;
+        var status = await provider.Track(address, memo, receipt, stored, token);
         token.ThrowIfCancellationRequested();
-        if (Deposit.Text != address || DepositMemo.Text != memo || Terms != receipt) return "Input changed. Status discarded.";
+        if (Deposit.Text != address || DepositMemo.Text != memo || Terms != receipt || stored != saved)
+            return "Input changed. Status discarded.";
         if (previous != null && (previous.Updated > status.Updated || previous.Origin != status.Origin ||
             previous.Destination != status.Destination)) throw new InvalidDataException();
         Display(status);
-        return receipt == null ? "1Click report only. Verify the amount in your wallet." :
+        return receipt == null && stored?.Signature == null ? "1Click report only. Verify the amount in your wallet." :
             "Signed deposit terms matched. Verify the amount in your wallet.";
     }
 
@@ -91,6 +98,7 @@ public partial class TrackingPane : UserControl
         Numbers.Visibility = Visibility.Visible;
         idIndex = 0;
         ShowId();
+        UpdateActions();
     }
 
     void ShowId()

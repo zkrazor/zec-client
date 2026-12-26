@@ -232,7 +232,7 @@
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <DockPanel Grid.Row="0" Margin="4,4,0,0">
       <Button x:Name="OrderMode" DockPanel.Dock="Right" Content="Use external wallets" Click="ToggleOrder" ToolTip="Requires a transparent Zcash wallet and a Solana wallet."/>
-      <Button x:Name="TrackMode" DockPanel.Dock="Right" Content="Track deposit" Click="ToggleTracking" Margin="0,0,10,0"/>
+      <Button x:Name="TrackMode" DockPanel.Dock="Right" Content="Track &amp; history" Click="ToggleTracking" Margin="0,0,10,0"/>
       <TextBlock x:Name="SwapHeading" Text="Preview a rate" TextWrapping="Wrap" FontSize="23" Style="{StaticResource Title}"/>
      </DockPanel>
      <ContentControl Grid.Row="1" Grid.RowSpan="3" x:Name="OrderSlot" Visibility="Collapsed" Margin="0,18,0,0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>

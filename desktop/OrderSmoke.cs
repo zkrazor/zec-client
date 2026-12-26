@@ -135,6 +135,23 @@ public partial class Terminal
         tracking.Deposit.Clear();
         Require(tracking.Terms == null, "forget receipt on address edit");
         CloseTracking();
+
+        ShowTracking(accepted with { Signature = "ed25519:" + new string('A', 88) });
+        await tracker!.Store(false);
+        CloseTracking();
+        ShowTracking(null);
+        var restored = tracker!;
+        await restored.Browse();
+        ((System.Windows.Controls.Button)restored.SavedRows.Children[0]).RaiseEvent(
+            new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Require(restored.Deposit.Text == accepted.Deposit && restored.Report == null &&
+            !restored.SaveButton.IsEnabled && replay.Seen.Count == prior + 2, "saved pending order");
+        restored.AllowStatus.IsChecked = true;
+        await ReadStatus(restored);
+        Require(restored.Report == null && replay.Seen.Count == prior + 3 &&
+            restored.AllowStatus.IsChecked == false, "saved order requires original signature");
+        await restored.Store(true);
+        CloseTracking();
         ToggleOrder(this, args);
         pane = OrderSlot.Content as SwapPane ?? throw new InvalidOperationException("missing order pane");
         pane.Present(accepted with { Swap = swap with { Route = swap.Route with { Deadline = DateTimeOffset.UtcNow } } });

@@ -4,8 +4,12 @@
  <Grid>
   <Grid.ColumnDefinitions><ColumnDefinition Width="1.04*"/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
   <local:Plate Tone="Night" Stamp="swap">
-   <StackPanel VerticalAlignment="Center">
-    <TextBlock Text="Your receipt" FontWeight="SemiBold" FontSize="23" Margin="0,0,52,0"/>
+   <Grid>
+   <StackPanel x:Name="LookupPanel" VerticalAlignment="Center">
+    <DockPanel Margin="0,0,52,0">
+     <Button x:Name="SavedButton" Content="Saved" DockPanel.Dock="Right" Style="{StaticResource Small}" Click="SavedClick"/>
+     <TextBlock Text="Your receipt" FontWeight="SemiBold" FontSize="23"/>
+    </DockPanel>
     <TextBlock Text="Use the deposit details from 1Click. Never paste a key." Style="{StaticResource Detail}" Margin="0,6,0,18"/>
     <TextBlock Text="Deposit address" FontWeight="SemiBold"/>
     <TextBox x:Name="Deposit" IsUndoEnabled="False" Margin="0,7,0,13" TextChanged="Edited"
@@ -19,7 +23,29 @@
      <Button DockPanel.Dock="Right" Content="Clear" Click="ClearClick" Margin="8,0,0,0"/>
      <Button Content="Check status" Click="CheckClick" Style="{StaticResource Primary}" IsEnabled="{Binding IsChecked,ElementName=AllowStatus}"/>
     </DockPanel>
+    <StackPanel x:Name="LocalActions" Margin="0,14,0,0" Visibility="Collapsed">
+     <TextBlock Style="{StaticResource Detail}" x:Name="SaveNote" Text="Save deposit details under your Windows account. Separate from your wallet backup." Margin="0,0,0,9"/>
+     <WrapPanel>
+      <Button x:Name="SaveButton" Content="Save on this PC" Click="SaveClick" Style="{StaticResource Small}"/>
+      <Button x:Name="RemoveButton" Content="Forget" Click="RemoveClick" Margin="9,0,0,0" Style="{StaticResource Small}" Visibility="Collapsed"/>
+     </WrapPanel>
+    </StackPanel>
    </StackPanel>
+   <Grid x:Name="SavedPanel" Visibility="Collapsed">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel Margin="0,0,52,0">
+     <Button x:Name="NewButton" Content="Back" DockPanel.Dock="Right" Style="{StaticResource Small}" Click="BackClick"/>
+     <TextBlock Text="Saved swaps" FontWeight="SemiBold" FontSize="23"/>
+    </DockPanel>
+    <TextBlock Grid.Row="1" Text="On this PC only. Open a receipt to check for updates." Style="{StaticResource Detail}" Margin="0,7,0,12"/>
+    <StackPanel x:Name="SavedRows" Grid.Row="2" VerticalAlignment="Center"/>
+    <DockPanel Grid.Row="3" Margin="0,10,0,0">
+     <Button x:Name="Later" Content="→" Click="LaterClick" Style="{StaticResource Small}" DockPanel.Dock="Right" AutomationProperties.Name="Next receipts"/>
+     <Button x:Name="Earlier" Content="←" Click="EarlierClick" Style="{StaticResource Small}" DockPanel.Dock="Right" Margin="0,0,7,0" AutomationProperties.Name="Previous receipts"/>
+     <TextBlock x:Name="Range" Style="{StaticResource Detail}"/>
+    </DockPanel>
+   </Grid>
+   </Grid>
   </local:Plate>
   <local:Plate Tone="Mist" Grid.Column="2" Padding="18,15">
    <StackPanel VerticalAlignment="Center">
