@@ -17,7 +17,7 @@
      <TextBlock Text="Solana RPC sees your IP and this public address. Never paste a private key." Style="{StaticResource Detail}" Margin="0,0,0,13"/>
      <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
-      <Button Content="Load balances" Click="ReadClick" Style="{StaticResource Primary}"/>
+      <Button x:Name="Load" Content="Load balances" Click="ReadClick" Style="{StaticResource Primary}"/>
       <Button x:Name="Watch" Grid.Column="2" Content="Update every minute" Click="WatchClick" IsEnabled="False"/>
      </Grid>
     </StackPanel>
@@ -26,8 +26,9 @@
     <Grid>
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <DockPanel>
-      <TextBlock x:Name="Count" DockPanel.Dock="Right" Style="{StaticResource Detail}"/>
-      <TextBlock Text="Solana holdings" FontWeight="SemiBold" FontSize="20"/>
+      <Button x:Name="Compare" DockPanel.Dock="Right" Content="Changes" Style="{StaticResource Small}" Click="CompareClick" Margin="10,0,0,0" Visibility="Collapsed"/>
+      <TextBlock x:Name="Count" DockPanel.Dock="Right" Style="{StaticResource Detail}" VerticalAlignment="Center"/>
+      <TextBlock x:Name="RowsHeading" Text="Solana holdings" FontWeight="SemiBold" FontSize="20" VerticalAlignment="Center"/>
      </DockPanel>
      <Grid Grid.Row="1" MinHeight="220">
       <Canvas SizeChanged="FitHoldings">
@@ -66,7 +67,10 @@
        <TextBlock x:Name="Hint" Text="Enter a public address to view its holdings." HorizontalAlignment="Center" Style="{StaticResource Detail}" Margin="0,12,0,0"/>
       </StackPanel>
      </Grid>
-     <TextBlock x:Name="Stamp" Grid.Row="2" Text="Read only. Cleared when you leave." Style="{StaticResource Detail}" Margin="0,4,0,0"/>
+     <DockPanel Grid.Row="2" Margin="0,4,0,0">
+      <Button x:Name="Restart" DockPanel.Dock="Right" Content="Start here" Click="RestartClick" Style="{StaticResource Small}" Visibility="Collapsed" ToolTip="Compare future balances with the latest snapshot."/>
+      <TextBlock x:Name="Stamp" Text="Read only. Cleared when you leave." Style="{StaticResource Detail}" VerticalAlignment="Center"/>
+     </DockPanel>
     </Grid>
    </local:Plate>
   </Grid>

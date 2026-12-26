@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -11,7 +12,11 @@ public partial class PortfolioPane : UserControl
     public const double RowHeight = 44;
     readonly Terminal owner;
     internal Portfolio? Snapshot { get; private set; }
+    Portfolio? start;
+    List<PositionChange>? changes;
+    bool comparing;
     bool revealed;
+    internal Holding? SelectedHolding => Rows.SelectedItem is PositionChange value ? value.Current : Rows.SelectedItem as Holding;
 
     internal PortfolioPane(Terminal parent)
     {
@@ -63,13 +68,21 @@ public partial class PortfolioPane : UserControl
 
     void ResetRows()
     {
-        Snapshot = null;
+        Snapshot = start = null;
+        changes = null;
+        comparing = false;
+        RowsHeading.Text = "Solana holdings";
+        System.Windows.Automation.AutomationProperties.SetName(Rows, RowsHeading.Text);
+        Compare.Visibility = Restart.Visibility = Visibility.Collapsed;
+        Compare.Content = "Changes";
+        Restart.IsEnabled = false;
         Rows.ItemsSource = null;
         Empty.Visibility = Visibility.Visible;
         Hint.Text = Address.Text.Trim().Length == 0 ? "Enter a public address to view its holdings." :
             "Choose Load balances to view these holdings.";
         Watch.IsEnabled = false;
         Count.Text = "";
+        Load.Content = "Load balances";
         Stamp.ToolTip = null;
         Stamp.Text = "Read only. Cleared when you leave.";
         ResetDetail();
@@ -106,25 +119,81 @@ public partial class PortfolioPane : UserControl
 
     internal void Show(Portfolio next)
     {
-        string? selected = (Rows.SelectedItem as Holding)?.Mint;
+        if (next.Exists)
+        {
+            start ??= next;
+            changes = PositionChange.Between(start, next);
+        }
+        else
+        {
+            start = null;
+            changes = null;
+            comparing = false;
+        }
         Snapshot = next;
         Watch.IsEnabled = next.Exists;
-        Empty.Visibility = next.Exists ? Visibility.Collapsed : Visibility.Visible;
-        Hint.Text = "No wallet or token accounts found.";
-        int held = next.Items.Count(v => v.Units > 0);
-        Count.Text = next.Exists ? (held == 1 ? "1 asset held" : $"{held} assets held") : "";
-        Stamp.Text = FormattableString.Invariant($"Finalized   /   {next.At:dd MMM yyyy   HH:mm:ss} UTC");
+        Load.Content = next.Exists ? "Refresh balances" : "Load balances";
+        DrawRows();
+    }
+
+    void CompareClick(object sender, RoutedEventArgs e)
+    {
+        if (start == null) return;
+        comparing = !comparing;
+        DrawRows();
+    }
+
+    void RestartClick(object sender, RoutedEventArgs e)
+    {
+        if (Snapshot is not { Exists: true } current) return;
+        start = current;
+        changes = [];
+        DrawRows();
+        owner.Status.Text = "Future changes will use this snapshot. No new lookup.";
+    }
+
+    void DrawRows()
+    {
+        var next = Snapshot!;
+        var selected = SelectedHolding?.Mint;
+        Compare.Visibility = next.Exists ? Visibility.Visible : Visibility.Collapsed;
+        Restart.Visibility = comparing ? Visibility.Visible : Visibility.Collapsed;
+        Restart.IsEnabled = !ReferenceEquals(start, next);
+        RowsHeading.Text = comparing ? "Balance changes" : "Solana holdings";
+        System.Windows.Automation.AutomationProperties.SetName(Rows, RowsHeading.Text);
         Stamp.ToolTip = FormattableString.Invariant($"Slots {next.Slots.Min():N0} to {next.Slots.Max():N0}");
-        Rows.ItemsSource = next.Exists ? next.Items : null;
-        if (!next.Exists) return;
-        Rows.SelectedItem = next.Items.FirstOrDefault(x => x.Mint == selected) ?? next.Items[0];
+        object? pick;
+        if (comparing)
+        {
+            var values = changes!;
+            Count.Text = values.Count == 1 ? "1 asset" : $"{values.Count} assets";
+            Compare.Content = "Holdings";
+            Stamp.Text = FormattableString.Invariant($"From {start!.At:dd MMM HH:mm:ss}   /   To {next.At:dd MMM HH:mm:ss} UTC");
+            Hint.Text = ReferenceEquals(start, next) ? "Refresh balances to compare with this snapshot." :
+                "No changes since the starting balance.";
+            Rows.ItemsSource = values;
+            pick = values.FirstOrDefault(item => item.Current.Mint == selected);
+        }
+        else
+        {
+            int held = next.Items.Count(v => v.Units > 0);
+            Count.Text = next.Exists ? (held == 1 ? "1 asset held" : $"{held} assets held") : "";
+            Compare.Content = changes is { Count: > 0 } ? $"Changes ({changes.Count})" : "Changes";
+            Hint.Text = "No wallet or token accounts found.";
+            Stamp.Text = FormattableString.Invariant($"Finalized   /   {next.At:dd MMM yyyy   HH:mm:ss} UTC");
+            Rows.ItemsSource = next.Exists ? next.Items : null;
+            pick = next.Items.FirstOrDefault(item => item.Mint == selected);
+        }
+        Empty.Visibility = Rows.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (Rows.Items.Count == 0) { ResetDetail(); return; }
+        Rows.SelectedItem = pick ?? Rows.Items[0];
         Rows.ScrollIntoView(Rows.SelectedItem);
     }
 
     void Selected(object sender, SelectionChangedEventArgs e)
     {
         ResetDetail();
-        if (Rows.SelectedItem is not Holding h) return;
+        if (SelectedHolding is not Holding h) return;
         Intro.Visibility = Visibility.Collapsed;
         Detail.Visibility = Visibility.Visible;
         bool native = h.Mint.Length == 0;
@@ -137,7 +206,7 @@ public partial class PortfolioPane : UserControl
             (h.Accounts == 1 ? "1 token account" : $"{h.Accounts} token accounts") +
             (h.Frozen == 0 ? "" : h.Format(h.Frozen).Length > 22 ? "   /   Includes frozen funds" : "   /   " + h.Format(h.Frozen) + " frozen");
         if (h.Frozen > 0) State.ToolTip = "Frozen   " + h.Format(h.Frozen);
-        Note.Text = h.Mint switch {
+        Note.Text = Rows.SelectedItem is PositionChange movement ? movement.Details : h.Mint switch {
             PublicData.SolZec => "Bridged ZEC is separate from native Zcash. Check the mint before trading.",
             "" => "SOL is used for Solana network fees. Wrapped SOL is listed separately.",
             _ => "Balances can include restricted tokens. Verify the full mint before using a pair."
@@ -163,7 +232,7 @@ public partial class Terminal
             Status.Text = "Enter a public Solana wallet address. Nothing was sent.";
             return Task.CompletedTask;
         }
-        return Run("Reading public Solana balances…", "Could not verify this wallet. Check the address and try again.", async token =>
+        return Run("Reading public Solana balances…", "Lookup failed. Check the address and the time of any previous reading.", async token =>
         {
             var prior = pane.Snapshot;
             var next = await data.ReadPortfolio(address, prior, token);
@@ -178,7 +247,7 @@ public partial class Terminal
 
     internal void OpenHolding(bool curve)
     {
-        if (pending != null || portfolio?.Rows.SelectedItem is not Holding h) return;
+        if (pending != null || portfolio?.SelectedHolding is not Holding h) return;
         string mint = h.Mint == "" ? PublicData.SolMint : h.Mint;
         SwitchTo(curve ? 7 : 5);
         if (curve)

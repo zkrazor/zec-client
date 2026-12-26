@@ -79,6 +79,7 @@ public partial class Terminal
             catch (InvalidDataException) { }
         }
         check(!PublicData.DecodePortfolio(SampleMint,current,Fixture("missing")).Exists, "unallocated address");
+        TestChanges(pane, current, check);
         pane.Rows.SelectedIndex = 3;
         pane.Show(PublicData.DecodePortfolio(SampleMint,current,Fixture("")));
         check(pane.Id.Text == SampleCurve && pane.Curve.Visibility == Visibility.Visible, "selection tracks mint");
