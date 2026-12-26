@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -18,7 +19,8 @@ public partial class Dashboard : UserControl
     string[] names = [], matches = [];
     string selected = "";
     bool reveal, showNames;
-    readonly CancellationTokenSource stop = new();
+    CancellationTokenSource? priceRequest;
+    string? priceTime;
 
     internal Dashboard(Suite suite)
     {
@@ -30,7 +32,7 @@ public partial class Dashboard : UserControl
         DrawBars(null);
     }
 
-    internal void Close() { stop.Cancel(); stop.Dispose(); }
+    internal void Close() => CancelPrice();
 
     void WalletClick(object sender, RoutedEventArgs e)
     {
@@ -55,6 +57,7 @@ public partial class Dashboard : UserControl
 
     internal void Conceal()
     {
+        CancelPrice();
         reveal = showNames = false;
         selected = "";
         Search.Clear();
@@ -273,42 +276,82 @@ public partial class Dashboard : UserControl
 
     void DrawBars(Candle[]? candles)
     {
-        Bars.Children.Clear();
+        bool create = Bars.Children.Count == 0;
         decimal min = candles?.Min(c=>c.Close) ?? 0, max = candles?.Max(c=>c.Close) ?? 1;
+        string? label = null;
         for (int i=0; i<72; i++)
         {
             double h = candles == null ? 9 + 4*Math.Cos(i*.27) :
                 10 + (max == min ? 36 : (double)((candles[i/3].Close-min)/(max-min))*70);
-            var bar = new Rectangle { Width = 3, Height = h, RadiusX = 1.5, RadiusY = 1.5, Fill = (Brush)FindResource("Sun"),
-                Opacity = candles == null ? .42 : i%3 == 2 ? .55 : 1, RenderTransformOrigin = new Point(.5,1) };
-            Canvas.SetLeft(bar,i*4.9);
+            Rectangle bar;
+            if (create)
+            {
+                bar = new Rectangle { Width = 3, RadiusX = 1.5, RadiusY = 1.5, Fill = (Brush)FindResource("Sun"),
+                    RenderTransformOrigin = new Point(.5,1) };
+                Canvas.SetLeft(bar,i*4.9);
+                Bars.Children.Add(bar);
+                if (Suite.Motion)
+                {
+                    var grow = new ScaleTransform();
+                    bar.RenderTransform = grow;
+                    Enter(grow, ScaleTransform.ScaleYProperty, .05,1,i*3);
+                }
+            }
+            else bar = (Rectangle)Bars.Children[i];
+            bar.Height = h;
+            bar.Opacity = candles == null ? .42 : i%3 == 2 ? .55 : 1;
             Canvas.SetTop(bar, candles == null ? 40 - Math.Sin(i*.18)*Math.Sin(i*.046)*27 - h/2 : 84-h);
-            if (candles != null) bar.ToolTip = $"{candles[i/3].Time.UtcDateTime:HH:mm} UTC    USD {candles[i/3].Close:N2}";
-            var grow = new ScaleTransform();
-            bar.RenderTransform = grow;
-            Bars.Children.Add(bar);
-            Enter(grow, ScaleTransform.ScaleYProperty, .05,1,i*3);
+            if (candles != null && i % 3 == 0)
+                label = $"{candles[i/3].Time.UtcDateTime:HH:mm} UTC    USD {candles[i/3].Close:N2}";
+            bar.ToolTip = label;
         }
     }
 
     async void ReadPrice(object sender, RoutedEventArgs e)
     {
+        using var data = new PublicData();
+        await RefreshPrice(token => data.ReadMarket(false, token));
+    }
+
+    void CancelPrice()
+    {
+        if (priceRequest is not { } request) return;
+        priceRequest = null;
+        PriceState.Text = priceTime == null ? "Offline" : $"Last   {priceTime}";
+        LoadPrice.IsEnabled = true;
+        request.Cancel();
+    }
+
+    internal async Task RefreshPrice(Func<CancellationToken, Task<Market>> fetch)
+    {
+        if (priceRequest != null) return;
+        using var request = new CancellationTokenSource();
+        priceRequest = request;
         LoadPrice.IsEnabled = false;
-        PriceNote.Text = "Connecting to Coinbase…";
+        PriceState.Text = "Refreshing…";
         try
         {
-            using var data = new PublicData();
-            var market = await data.ReadMarket(false,stop.Token);
+            var market = await fetch(request.Token);
+            if (priceRequest != request) return;
             Price.Text = "$" + market.Price.ToString("N2");
             DrawBars(market.Candles);
-            PriceNote.Text = $"24 hourly closes   /   {market.At.UtcDateTime:HH:mm} UTC";
+            priceTime = $"{market.At.UtcDateTime:dd MMM HH:mm} UTC";
+            PriceState.Text = $"Updated   {priceTime}";
+            LoadPrice.Content = "Refresh Coinbase";
         }
         catch (Exception)
         {
-            Price.Text = "Price unavailable";
-            PriceNote.Text = "Check your connection and retry.";
-            DrawBars(null);
+            if (priceRequest != request) return;
+            PriceState.Text = priceTime == null ? "Unavailable" : $"Paused   {priceTime}";
+            LoadPrice.Content = "Retry Coinbase";
         }
-        finally { LoadPrice.IsEnabled = true; }
+        finally
+        {
+            if (priceRequest == request)
+            {
+                priceRequest = null;
+                LoadPrice.IsEnabled = true;
+            }
+        }
     }
 }

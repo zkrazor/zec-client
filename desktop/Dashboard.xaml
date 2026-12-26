@@ -127,11 +127,16 @@
        <TextBlock Text="ZEC / USD" FontWeight="SemiBold" FontSize="23"/>
        <Button Tag="1" Style="{StaticResource Disc}" ToolTip="Markets" Content="↗" Click="ToolClick" HorizontalAlignment="Right" Width="38" Height="38"/>
       </DockPanel>
-      <TextBlock x:Name="Price" Text="Price history" FontSize="26" FontWeight="SemiBold" Margin="0,5,0,0"/>
+      <DockPanel Margin="0,5,0,0">
+       <TextBlock x:Name="Price" Text="Price history" FontSize="26" FontWeight="SemiBold"/>
+       <TextBlock x:Name="PriceState" Text="Offline" Style="{StaticResource Dim}" FontSize="13"
+                  HorizontalAlignment="Right" VerticalAlignment="Center"/>
+      </DockPanel>
       <Canvas x:Name="Bars" Width="354" Height="85" Margin="0,8,0,12"/>
       <DockPanel>
-       <Button x:Name="LoadPrice" Content="Load Coinbase" Style="{StaticResource Bright}" Click="ReadPrice" DockPanel.Dock="Right" Margin="6,0,0,0"/>
-       <TextBlock x:Name="PriceNote" Text="Coinbase sees your IP on load" Style="{StaticResource Dim}" FontSize="13"/>
+       <Button x:Name="LoadPrice" Content="Load Coinbase" Style="{StaticResource Bright}" Click="ReadPrice" DockPanel.Dock="Right" Margin="6,0,0,0"
+               ToolTip="Request the ZEC price and 24 hourly closes directly from Coinbase. Coinbase will see your IP address."/>
+       <TextBlock Text="Refresh shares your IP" Style="{StaticResource Dim}" FontSize="13"/>
       </DockPanel>
      </StackPanel>
     </Grid>

@@ -107,6 +107,41 @@ public partial class Suite
         finally { s.main = null; s.Close(); }
     }
 
+    static async Task TestHomePrice(Suite s, Action<bool, string> check)
+    {
+        var home = s.overview!;
+        var at = new DateTimeOffset(2026, 1, 2, 5, 7, 0, TimeSpan.Zero);
+        var candles = new Candle[24];
+        for (int i = 0; i < candles.Length; i++) candles[i] = new Candle(at.AddHours(i - 23), 100 + i);
+        var quote = new Market(123, 100, 123, 100, 1000, candles, at);
+        Task<Market> Failed(CancellationToken _) => Task.FromException<Market>(new IOException());
+        await home.RefreshPrice(Failed);
+        check(home.PriceState.Text == "Unavailable" && home.LoadPrice.IsEnabled, "initial price outage");
+        await home.RefreshPrice(_ => Task.FromResult(quote));
+        var bar = home.Bars.Children[0];
+        var price = home.Price.Text;
+        var timestamp = home.PriceState.Text;
+        await home.RefreshPrice(Failed);
+        check(home.Price.Text == price && home.Bars.Children[0] == bar &&
+            home.PriceState.Text == timestamp.Replace("Updated", "Paused") && home.LoadPrice.IsEnabled, "retain dated price");
+        var prior = new TaskCompletionSource<Market>();
+        CancellationToken first = default;
+        var pending = home.RefreshPrice(token => { first = token; return prior.Task; });
+        int duplicates = 0;
+        await home.RefreshPrice(token => { duplicates++; return Failed(token); });
+        check(duplicates == 0 && !home.LoadPrice.IsEnabled, "one price refresh at a time");
+        s.Go("Terminal", 2);
+        check(first.IsCancellationRequested && home.LoadPrice.IsEnabled, "leaving Home cancels refresh");
+        s.Go("Home");
+        await home.RefreshPrice(_ => Task.FromResult(quote with { Price = 122 }));
+        var latest = home.Price.Text;
+        prior.SetResult(quote);
+        await pending;
+        check(latest != price && home.Price.Text == latest, "ignore late price");
+        check(home.Bars.Children.Count == 72 && home.Bars.Children[0] == bar &&
+            ((FrameworkElement)bar).ToolTip != null, "reuse chart bars");
+    }
+
     internal static async Task Test()
     {
         static void Check(bool ok, string step)
@@ -121,6 +156,7 @@ public partial class Suite
             await Dispatcher.Yield(DispatcherPriority.Loaded);
             Check(s.main == null && s.terminal == null && s.test == null && s.lab == null, "lazy startup");
             Wallet.Capture(s, "suite-home", 1236, 812);
+            await TestHomePrice(s, Check);
             s.Go("Terminal", 2);
             var firstTool = s.terminal!;
             firstTool.Quantity.Text = "1";
@@ -166,10 +202,10 @@ public partial class Suite
             Wallet.Capture(s, "suite-open", 1236, 812);
             Click(wallet.SavedButton);
             Check(wallet.Notice.Text.Contains("No saved wallets"), "empty picker");
-            var home = Environment.GetEnvironmentVariable("ZEC_MAINNET_HOME")!;
+            var profileRoot = Environment.GetEnvironmentVariable("ZEC_MAINNET_HOME")!;
             foreach (var name in new[] { "one", "two", "three" })
             {
-                var path = Directory.CreateDirectory(Path.Combine(home, "profile-" + name));
+                var path = Directory.CreateDirectory(Path.Combine(profileRoot, "profile-" + name));
                 File.WriteAllBytes(Path.Combine(path.FullName, "recovery.age"), []);
             }
             Click(wallet.SavedButton);
