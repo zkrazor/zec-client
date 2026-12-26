@@ -55,6 +55,7 @@ public partial class PortfolioPane : UserControl
 
     internal void Clear()
     {
+        CloseAccounts();
         Mask((Window.GetWindow(this) as Suite)?.main);
         Address.Clear();
         ResetRows();
@@ -65,7 +66,8 @@ public partial class PortfolioPane : UserControl
         Snapshot = null;
         Rows.ItemsSource = null;
         Empty.Visibility = Visibility.Visible;
-        Hint.Text = "Enter a public address to view its holdings.";
+        Hint.Text = Address.Text.Trim().Length == 0 ? "Enter a public address to view its holdings." :
+            "Choose Load balances to view these holdings.";
         Watch.IsEnabled = false;
         Count.Text = "";
         Stamp.ToolTip = null;
@@ -85,6 +87,9 @@ public partial class PortfolioPane : UserControl
     void Edited(object sender, TextChangedEventArgs e)
     {
         owner.EndPortfolioWatch();
+        AddressTitle.Text = "Solana address";
+        AddressTitle.ToolTip = null;
+        SaveAccount.Visibility = Address.Text.Trim().Length is >= 32 and <= 44 ? Visibility.Visible : Visibility.Collapsed;
         ResetRows();
     }
 

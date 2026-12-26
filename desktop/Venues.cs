@@ -29,7 +29,7 @@ sealed partial class PublicData
     internal const string Pools="https://api.geckoterminal.com/api/v2/networks/solana/";
     internal const string Pairs=Pools+"tokens/"+SolZec+"/pools?include=base_token,quote_token,dex&page=";
 
-    static string Key58(string value)
+    internal static string Key58(string value)
     {
         const string alphabet="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
         if(value.Length is <32 or >44 || !value.All(alphabet.Contains)) throw new InvalidDataException();

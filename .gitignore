@@ -25,6 +25,7 @@ __pycache__/
 *.p12
 *.dat
 swaps.dat.*
+accounts.dat.*
 *.wallet
 *.pczt
 *.tx

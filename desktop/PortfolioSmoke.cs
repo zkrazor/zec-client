@@ -98,6 +98,7 @@ public partial class Terminal
         pane.Show(current);
         pane.Forget.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         check(pane.Address.Text == "" && pane.Snapshot == null && !pane.Watch.IsEnabled, "clear portfolio");
+        await TestAccounts(replay, pane, current, check);
     }
 }
 
