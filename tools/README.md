@@ -70,11 +70,14 @@ The [desktop checks](desktop.py) exercise native windows with temporary profiles
 
 | Workflow | Time limit | UI peak working set |
 | --- | ---: | ---: |
+| Home launch, first render and shutdown | 2.5 s | 190 MiB |
 | Offline lab launch, first worker reply and layout | 2.5 s | 220 MiB |
 | Mainnet wallet launch | 2.5 s | 170 MiB |
 | Suite navigation | 6.5 s | 190 MiB |
 | Terminal, with checkout exercised separately | 8 s | 170 MiB |
 | Mainnet and testnet wallet replays, each | 15 s | 170 MiB |
+
+The Home probe starts with empty profile directories and waits for the first render and an idle dispatcher. It rejects eager loading of other views and counts .NET HTTP, DNS, socket and TLS starts in the desktop process. The Terminal replay checks the counter against a known HTTP request. This check does not cover native traffic, other processes or later background activity.
 
 Wallet replays delay the server status reply by 400 ms. Activity and Receive must stay usable during a rescan. Payment, backup, profile and source controls stay disabled. A dispatcher pause above 250 ms fails the test.
 

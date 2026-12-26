@@ -117,6 +117,7 @@ def verify(lab, cache, head, prev, git):
     frames.mkdir(exist_ok=True)
     _,peak,values=run(package,frames,"smoke")
     ticks,stall=map(int,values.split())
+    home=home_test(package,frames)
     suite=suite_test(package,frames)
     terminal=terminal_test(package,frames)
     testnet=testnet_test(package,frames)
@@ -133,8 +134,17 @@ def verify(lab, cache, head, prev, git):
                 raise ValueError("missing or changed desktop baseline")
         trials[ref]=measure(ref_dir,package,frames)
         print("Desktop",ref[:9],trials[ref],flush=True)
-    return dict(files=hashes,references=refs,trials=trials,ui_ticks=ticks,suite=suite,terminal=terminal,testnet=testnet,mainnet=mainnet,
+    return dict(files=hashes,references=refs,trials=trials,ui_ticks=ticks,home=home,suite=suite,terminal=terminal,testnet=testnet,mainnet=mainnet,
                 peak_during_smoke=peak,max_ui_stall_ms=stall,verdict="pass")
+
+
+def home_test(package, folder):
+    elapsed, peak, value = run(package, folder, "home-probe")
+    if value != "0":
+        raise ValueError("Home did not confirm offline startup")
+    if elapsed > 2500 or peak > 190*1024*1024:
+        raise ValueError("Home startup exceeded budget")
+    return dict(peak_bytes=peak, launch_cycle_ms=round(elapsed, 2), network_attempts=int(value), verdict="pass")
 
 
 def suite_test(package, folder):

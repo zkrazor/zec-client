@@ -62,7 +62,7 @@ public partial class App : Application
             new Suite(page).Show();
             return;
         }
-        if (e.Args is not (["--smoke"] or ["--probe"] or ["--terminal-test"] or ["--testnet-test"] or ["--mainnet-test"] or ["--mainnet-probe"] or ["--suite-test"]) ||
+        if (e.Args is not (["--smoke"] or ["--probe"] or ["--terminal-test"] or ["--testnet-test"] or ["--mainnet-test"] or ["--mainnet-probe"] or ["--suite-test"] or ["--home-probe"]) ||
             Environment.GetEnvironmentVariable("ZEC_DESKTOP_TEST") != "1")
         {
             Shutdown(2);
@@ -75,11 +75,12 @@ public partial class App : Application
         int result = 0;
         try
         {
-            if (e.Args[0] == "--suite-test")
+            if (e.Args[0] is "--suite-test" or "--home-probe")
             {
                 foreach (string key in new[] { "ZEC_LAB_HOME", "ZEC_MAINNET_HOME", "ZEC_TESTNET_HOME" })
                     Environment.SetEnvironmentVariable(key, Path.Combine(dir.FullName, key));
-                await Suite.Test();
+                if (e.Args[0] == "--home-probe") await Suite.TestHomeStartup();
+                else await Suite.Test();
             }
             else if (e.Args[0] is "--testnet-test" or "--mainnet-test" or "--mainnet-probe")
             {

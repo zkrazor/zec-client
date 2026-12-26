@@ -269,10 +269,14 @@ public partial class Terminal
         void Capture(string name)=>Wallet.Capture(app,"terminal-"+name);
         try
         {
-            Capture("offline");
-            Check(replay.Seen.Count==0,"offline start");
-            app.Cookie.Password="test:local";
-            await app.ReadNode(false);
+            using (var network = new NetworkProbe())
+            {
+                Capture("offline");
+                Check(replay.Seen.Count == 0 && network.Attempts == 0, "offline start");
+                app.Cookie.Password="test:local";
+                await app.ReadNode(false);
+                Check(network.Attempts == 1, "network probe observes the replay request");
+            }
             Check(replay.Seen.Count==1 && replay.Seen.Single().IsLoopback && app.tip==null,"never switch");
             replay.LocalDown=false;
             await app.ReadNode(false);

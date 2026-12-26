@@ -1,6 +1,8 @@
 using System;
+using System.Diagnostics.Tracing;
 using System.IO;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
@@ -10,8 +12,47 @@ using Microsoft.Win32;
 
 namespace ZecClient;
 
+// Count managed network operations in the desktop process without reading event payloads.
+sealed class NetworkProbe : EventListener
+{
+    int attempts;
+    internal int Attempts => Volatile.Read(ref attempts);
+
+    protected override void OnEventSourceCreated(EventSource source)
+    {
+        if (source.Name is "System.Net.Http" or "System.Net.Sockets" or "System.Net.NameResolution" or "System.Net.Security")
+            EnableEvents(source, EventLevel.Informational);
+    }
+
+    protected override void OnEventWritten(EventWrittenEventArgs data)
+    {
+        if (data.EventName is "RequestStart" or "ConnectStart" or "ResolutionStart" or "HandshakeStart")
+            Interlocked.Increment(ref attempts);
+    }
+}
+
 public partial class Suite
 {
+    internal static async Task TestHomeStartup()
+    {
+        using var network = new NetworkProbe();
+        var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var s = new Suite { ShowInTaskbar = false, ShowActivated = false,
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -24000, Top = -24000 };
+        try
+        {
+            s.ContentRendered += (_, _) => rendered.TrySetResult();
+            s.Show();
+            await rendered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            if (s.overview?.IsVisible != true || s.current != s.overview || !s.overview.LoadPrice.IsEnabled ||
+                s.main != null || s.terminal != null || s.test != null || s.lab != null || s.checkout != null)
+                throw new InvalidOperationException("Home did not start alone");
+        }
+        finally { s.Close(); }
+        File.WriteAllText("desktop-pass.txt", network.Attempts.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     internal static void TestHomeAmounts(ChainWallet wallet)
     {
         var s = new Suite { ShowInTaskbar = false, ShowActivated = false,

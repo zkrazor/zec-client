@@ -9,6 +9,20 @@ BUDGET = dict(p95_ns=150, ops_s=5000, peak_bytes=15000)
 
 
 class GateTests(unittest.TestCase):
+    def test_home_requires_offline_startup_within_budget(self):
+        from unittest.mock import patch
+        import desktop
+
+        limit = 190 * 1024 * 1024
+        with patch.object(desktop, "run", return_value=(2500, limit, "0")) as run:
+            result = desktop.home_test("app", "sample")
+            run.assert_called_once_with("app", "sample", "home-probe")
+            self.assertEqual(result["network_attempts"], 0)
+            for trial in ((2501, limit, "0"), (2500, limit + 1, "0"), (800, limit, "1"), (800, limit, "")):
+                with self.subTest(trial=trial), self.assertRaises(ValueError):
+                    run.return_value = trial
+                    desktop.home_test("app", "sample")
+
     def test_checkouts_do_not_share_compiled_workspaces(self):
         import tempfile
         from pathlib import Path
