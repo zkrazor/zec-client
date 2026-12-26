@@ -101,6 +101,12 @@ public partial class Terminal
             {
                 if(request.Method!=HttpMethod.Get || request.Headers.Contains("X-API-Key")) Bad=true;
                 obj=new{status=State,updatedAt=DateTimeOffset.UtcNow,
+                    swapDetails = new {
+                        amountIn = "123450000", amountOut = State == "SUCCESS" ? "987650000" : null,
+                        refundedAmount = State == "REFUNDED" ? "123449000" : "0",
+                        originChainTxHashes = new[] { new { hash, explorerUrl = "ignored" } },
+                        destinationChainTxHashes = new[] { new { hash = new string('B',88) } }
+                    },
                     quoteResponse=new{quote=new{depositAddress=DepositId,depositMemo=Memo},
                     quoteRequest=new{dry=false,originAsset=Asset.Native.Id,destinationAsset=Asset.Others[0].Id}}};
             }
@@ -108,6 +114,7 @@ public partial class Terminal
             {
                 if (request.Method != HttpMethod.Get || request.Headers.Contains("X-API-Key")) Bad = true;
                 obj = new { status = "SUCCESS", updatedAt = DateTimeOffset.UtcNow,
+                    swapDetails = new { originChainTxHashes = Array.Empty<object>(), destinationChainTxHashes = Array.Empty<object>() },
                     quoteResponse = new { quote = new { depositAddress = new string('1', 31) + "3" },
                     quoteRequest = new { dry = false, originAsset = Asset.Others[0].Id, destinationAsset = Asset.Native.Id } } };
             }
@@ -558,34 +565,62 @@ public partial class Terminal
             await interruptedBook;
             replay.Delayed = false;
             Check(app.checkedItem == null && app.pending == null, "navigation cancels collection request");
-            app.Tracking.IsExpanded=true;
-            app.Deposit.Text=Replay.DepositId;
-            app.DepositMemo.Text="123";
+            app.ShowTracking(null);
+            var tracking = app.tracker ?? throw new InvalidOperationException("missing deposit tracker");
+            tracking.Deposit.Text=Replay.DepositId;
+            tracking.DepositMemo.Text="123";
             int prior=replay.Seen.Count;
-            await app.ReadStatus();
+            await app.ReadStatus(tracking);
             Check(replay.Seen.Count==prior,"no tracking without consent");
             foreach(var state in new[]{"PENDING_DEPOSIT","KNOWN_DEPOSIT_TX","INCOMPLETE_DEPOSIT","PROCESSING","SUCCESS","FAILED","REFUNDED"})
             {
                 replay.State=state;
-                app.AllowStatus.IsChecked=true;
-                await app.ReadStatus();
-                Check(app.AllowStatus.IsChecked==false && app.TrackState.Text==state.Replace('_',' '),"one-time lookup");
+                tracking.AllowStatus.IsChecked=true;
+                await app.ReadStatus(tracking);
+                Check(tracking.AllowStatus.IsChecked==false && tracking.TrackState.Text==state.Replace('_',' '),"one-time lookup");
+                Check(tracking.Paid.Text == "1.2345 ZEC" &&
+                    tracking.Received.Text == (state == "SUCCESS" ? "0.98765 SOL" : "Unreported") &&
+                    tracking.Refunded.Text == (state == "REFUNDED" ? "1.23449 ZEC" : "0 ZEC"), "reported units");
+                Check(tracking.TransactionId.Text == new string('a',64), "origin transaction");
+                tracking.NextId.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+                Check(tracking.TransactionId.Text == new string('B',88), "destination transaction");
+                tracking.NextId.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+                Check(tracking.TransactionId.Text == new string('a',64), "transaction list wraps");
+                if (state == "SUCCESS")
+                {
+                    var report = tracking.Report!;
+                    foreach (var malformed in new[]
+                    {
+                        report with { Received = "01" }, report with { Refunded = "-1" },
+                        report with { Paid = "2100000000000001" }, report with { SourceIds = ["https://example.com"] },
+                        report with { DestinationIds = new string[33] }, report with { Destination = Asset.Native.Id },
+                        report with { Updated = DateTimeOffset.UtcNow.AddMinutes(1) }
+                    })
+                    {
+                        try
+                        {
+                            malformed.Validate(DateTimeOffset.UtcNow);
+                            throw new InvalidOperationException("invalid provider report accepted");
+                        }
+                        catch (InvalidDataException) { }
+                    }
+                }
             }
             replay.Memo="999";
-            app.AllowStatus.IsChecked=true;
-            await app.ReadStatus();
-            Check(app.TrackState.Text=="NO LOOKUP" && app.TrackTime.Text=="","memo mismatch clears previous result");
+            tracking.AllowStatus.IsChecked=true;
+            await app.ReadStatus(tracking);
+            Check(tracking.TrackState.Text=="NO LOOKUP" && tracking.TrackTime.Text=="" && tracking.TransactionId.Text=="" && tracking.Received.Text=="","memo mismatch clears previous result");
             replay.Memo="123";
             replay.State="UNKNOWN";
-            app.AllowStatus.IsChecked=true;
-            await app.ReadStatus();
-            Check(app.TrackState.Text=="NO LOOKUP","unknown status");
-            app.Deposit.Text+="&param=value";
-            app.AllowStatus.IsChecked=true;
-            await app.ReadStatus();
+            tracking.AllowStatus.IsChecked=true;
+            await app.ReadStatus(tracking);
+            Check(tracking.TrackState.Text=="NO LOOKUP","unknown status");
+            tracking.Deposit.Text+="&param=value";
+            tracking.AllowStatus.IsChecked=true;
+            await app.ReadStatus(tracking);
             Check(replay.Seen.Count==prior+9,"reject invalid deposit locally");
             Page(4);
-            Check(app.Deposit.Text=="" && app.DepositMemo.Text=="" && !app.Tracking.IsExpanded,"forget deposit on navigation");
+            Check(tracking.Deposit.Text=="" && tracking.DepositMemo.Text=="" && app.tracker == null && tracking.TransactionId.Text == "" && tracking.Report == null,"forget deposit on navigation");
             await app.TestOrderView(replay, accepted, Page, Capture);
             var host = new System.Windows.Window {
                 Content = app, ShowInTaskbar = false, ShowActivated = false,

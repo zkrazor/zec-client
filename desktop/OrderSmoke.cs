@@ -124,15 +124,17 @@ public partial class Terminal
         Require(pane.DepositAddress.Text == accepted.Deposit, "reveal deposit");
         capture("order-deposit");
         pane.TrackClick(this, args);
-        Require(Tracking.IsExpanded && Deposit.Text == accepted.Deposit && AllowStatus.IsChecked == false &&
-            OrderSlot.Content == null && pane.DepositAddress.Text == "" && pane.Refund.Text == "" &&
+        var tracking = tracker ?? throw new InvalidOperationException("missing tracking handoff");
+        Require(tracking.Deposit.Text == accepted.Deposit && tracking.AllowStatus.IsChecked == false &&
+            OrderSlot.Content == tracking && pane.DepositAddress.Text == "" && pane.Refund.Text == "" &&
             !pane.Refund.CanUndo && replay.Seen.Count == prior + 1, "track without sending");
-        AllowStatus.IsChecked = true;
-        await ReadStatus();
-        Require(TrackState.Text == "NO LOOKUP" && tracked == accepted && replay.Seen.Count == prior + 2 &&
-            AllowStatus.IsChecked == false, "reject success without original signed terms");
-        Deposit.Clear();
-        Require(tracked == null, "forget receipt on address edit");
+        tracking.AllowStatus.IsChecked = true;
+        await ReadStatus(tracking);
+        Require(tracking.TrackState.Text == "NO LOOKUP" && tracking.Terms == accepted && replay.Seen.Count == prior + 2 &&
+            tracking.AllowStatus.IsChecked == false, "reject success without original signed terms");
+        tracking.Deposit.Clear();
+        Require(tracking.Terms == null, "forget receipt on address edit");
+        CloseTracking();
         ToggleOrder(this, args);
         pane = OrderSlot.Content as SwapPane ?? throw new InvalidOperationException("missing order pane");
         pane.Present(accepted with { Swap = swap with { Route = swap.Route with { Deadline = DateTimeOffset.UtcNow } } });
@@ -140,7 +142,7 @@ public partial class Terminal
         Require(pane.DepositAddress.Text == "" && pane.Expired.Visibility == System.Windows.Visibility.Visible,
             "expired instructions");
         page(1);
-        Require(OrderSlot.Content == null && Deposit.Text == "", "navigation cleanup");
+        Require(OrderSlot.Content == null && tracking.Deposit.Text == "", "navigation cleanup");
         page(2);
         ToggleOrder(this, args);
         pane = OrderSlot.Content as SwapPane ?? throw new InvalidOperationException("missing order pane");

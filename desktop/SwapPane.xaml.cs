@@ -170,8 +170,8 @@ public partial class Terminal
         if (DirectoryPanel.Visibility == Visibility.Visible || !ExternalSwap.Supported(Asset.Others[asset])) return;
         Partner.Clear();
         ClearQuote();
-        Tracking.IsExpanded = false;
-        Tracking.Visibility = PreviewPane.Visibility = PreviewNote.Visibility = FeeHint.Visibility = Visibility.Collapsed;
+        CloseTracking();
+        TrackMode.Visibility = PreviewPane.Visibility = PreviewNote.Visibility = FeeHint.Visibility = Visibility.Collapsed;
         OrderSlot.Content = new SwapPane(this, asset, fromExternal, Quantity.Text);
         OrderSlot.Visibility = Visibility.Visible;
         OrderMode.Content = "Back to preview";
@@ -187,20 +187,8 @@ public partial class Terminal
         pane.Close();
         OrderSlot.Content = null;
         OrderSlot.Visibility = Visibility.Collapsed;
-        Tracking.Visibility = PreviewPane.Visibility = PreviewNote.Visibility = FeeHint.Visibility = Visibility.Visible;
+        TrackMode.Visibility = PreviewPane.Visibility = PreviewNote.Visibility = FeeHint.Visibility = Visibility.Visible;
         OrderMode.Content = "Use external wallets";
         SwapHeading.Text = "Preview a rate";
-    }
-
-    internal void ShowTracking(DepositTerms receipt)
-    {
-        ClearOrder();
-        ClearTracking(this, new RoutedEventArgs());
-        Tracking.IsExpanded = true;
-        Deposit.Text = receipt.Deposit;
-        tracked = receipt;
-        Status.Text = "Ready to track. Confirm before checking with 1Click.";
-        Scroll.UpdateLayout();
-        Scroll.ScrollToEnd();
     }
 }

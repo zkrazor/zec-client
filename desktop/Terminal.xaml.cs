@@ -40,7 +40,7 @@ public partial class Terminal : UserControl
         closed = true;
         portfolio?.Clear();
         ClearOrder();
-        ClearTracking(this, new RoutedEventArgs());
+        CloseTracking();
         StopWatching();
         StopGallery();
         pending?.Cancel();
@@ -66,7 +66,7 @@ public partial class Terminal : UserControl
         ResetPoolQuote();
         StopGallery();
         ClearOrder();
-        Tracking.IsExpanded=false;
+        CloseTracking();
         ClearCheckout();
         Partner.Clear();
         Cookie.Clear();
@@ -94,7 +94,7 @@ public partial class Terminal : UserControl
         if (selected != 5 && PoolInput != null) ResetPoolQuote();
         if (selected != 6 && Checkout != null) { StopGallery(); ClearCheckout(); }
         if (selected == 6 && book != null) ShowPortrait(Collectibles.SelectedItem as Collectible);
-        if (selected != 2 && Tracking != null) { ClearOrder(); Tracking.IsExpanded = false; }
+        if (selected != 2) { ClearOrder(); CloseTracking(); }
         for (int i=0; i<Pages.Children.Count; i++)
             Pages.Children[i].Visibility = i == selected ? Visibility.Visible : Visibility.Collapsed;
         Scroll.ScrollToHome();
@@ -400,8 +400,7 @@ public partial class Terminal : UserControl
             field.Clear();
         Partner.Clear();
         Cookie.Clear();
-        Tracking.IsExpanded = false;
-        ClearTracking(this, new RoutedEventArgs());
+        CloseTracking();
     }
 
     void ClearInvoice(object sender,TextChangedEventArgs e)

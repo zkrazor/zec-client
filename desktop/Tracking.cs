@@ -8,41 +8,77 @@ using System.Windows;
 
 namespace ZecClient;
 
-sealed record RouteStatus(string State,string Description,string Pair,DateTimeOffset Updated)
+sealed record RouteStatus(string State, string Origin, string Destination, DateTimeOffset Updated,
+    string? Paid, string? Received, string? Refunded, string[] SourceIds, string[] DestinationIds)
 {
-    internal static string Explain(string state)=>state switch
+    internal static Asset AssetById(string id) => id == Asset.Native.Id ? Asset.Native :
+        Asset.Others.SingleOrDefault(a => a.Id == id) ?? throw new InvalidDataException();
+
+    internal string Pair => AssetById(Origin).Name + "  →  " + AssetById(Destination).Name;
+
+    internal string Description => State switch
     {
-        "PENDING_DEPOSIT"=>"Awaiting deposit. An unobserved payment may already be in flight. Check the source wallet first.",
-        "KNOWN_DEPOSIT_TX"=>"A deposit transaction was reported. Check confirmations on the source chain.",
-        "INCOMPLETE_DEPOSIT"=>"Incomplete deposit. Compare the original receipt and source transaction before contacting the provider. Do not top up automatically.",
-        "PROCESSING"=>"The provider is processing the route. No further deposit is requested.",
-        "SUCCESS"=>"Provider reports completion. Verify the receiving transaction and amount in the destination wallet.",
-        "REFUNDED"=>"Provider reports a refund. Confirm the amount and fee in the original refund wallet.",
-        "FAILED"=>"Execution failed. A failure is not proof of a refund. Reconcile the original transfer before retrying.",
-        _=>throw new InvalidDataException()
+        "PENDING_DEPOSIT" => "Check the sending wallet before paying. A deposit may still be in flight.",
+        "KNOWN_DEPOSIT_TX" => "A deposit was reported. Check confirmations in the sending wallet.",
+        "INCOMPLETE_DEPOSIT" => "The deposit looks incomplete. Check the original transfer before contacting 1Click. Do not top up.",
+        "PROCESSING" => "1Click is processing this swap. Do not send another deposit.",
+        "SUCCESS" => "1Click reports completion. Verify the payment in the receiving wallet.",
+        "REFUNDED" => "1Click reports a refund. Verify it in the original refund wallet.",
+        "FAILED" => "The swap failed. Check your original transfer and refund before retrying.",
+        _ => throw new InvalidDataException()
     };
 
-    internal static RouteStatus Read(JsonElement result,string address,string memo,DateTimeOffset now)
+    internal static string Amount(Asset asset, string? units) => units switch
     {
-        var response=result.GetProperty("quoteResponse");
-        var quote=response.GetProperty("quote");
-        var request=response.GetProperty("quoteRequest");
-        var expectedMemo=quote.TryGetProperty("depositMemo",out var m)?m.GetString()??"":"";
-        if(request.GetProperty("dry").GetBoolean() || quote.GetProperty("depositAddress").GetString()!=address ||
-            expectedMemo!=memo) throw new InvalidDataException();
-        Asset Lookup(string field)
+        null => "Unreported",
+        "0" => "0 " + asset.Symbol,
+        _ => asset.Display(units)
+    };
+
+    static string[] Ids(JsonElement details, string key)
+    {
+        var list = details.GetProperty(key);
+        if (list.GetArrayLength() > 32) throw new InvalidDataException();
+        // A transaction identifier is text. Never follow an explorer URL from a response.
+        return list.EnumerateArray().Select(item => item.GetProperty("hash").GetString()!).ToArray();
+    }
+
+    internal void Validate(DateTimeOffset now)
+    {
+        var from = AssetById(Origin);
+        var to = AssetById(Destination);
+        if ((from == Asset.Native) == (to == Asset.Native) ||
+            Updated > now.AddSeconds(30) || Updated.Year < 2024) throw new InvalidDataException();
+        _ = Description;
+        _ = Amount(from, Paid);
+        _ = Amount(to, Received);
+        _ = Amount(from, Refunded);
+        foreach (var list in new[] { SourceIds, DestinationIds })
         {
-            var id=request.GetProperty(field).GetString();
-            if(id==Asset.Native.Id) return Asset.Native;
-            return Asset.Others.Single(a=>a.Id==id);
+            if (list is not { Length: <= 32 }) throw new InvalidDataException();
+            foreach (var value in list)
+                if (value is not { Length: > 0 and <= 160 } ||
+                    !value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or ':'))
+                    throw new InvalidDataException();
         }
-        var from=Lookup("originAsset");
-        var to=Lookup("destinationAsset");
-        if((from==Asset.Native)==(to==Asset.Native)) throw new InvalidDataException();
-        var at=result.GetProperty("updatedAt").GetDateTimeOffset();
-        if(at>now.AddSeconds(30) || at.Year<2024) throw new InvalidDataException();
-        var state=result.GetProperty("status").GetString()!;
-        return new RouteStatus(state,Explain(state),from.Name+"  →  "+to.Name,at);
+    }
+
+    internal static RouteStatus Read(JsonElement result, string address, string memo, DateTimeOffset now)
+    {
+        var response = result.GetProperty("quoteResponse");
+        var quote = response.GetProperty("quote");
+        var request = response.GetProperty("quoteRequest");
+        var expectedMemo = quote.TryGetProperty("depositMemo", out var m) ? m.GetString() ?? "" : "";
+        if (request.GetProperty("dry").GetBoolean() || quote.GetProperty("depositAddress").GetString() != address ||
+            expectedMemo != memo) throw new InvalidDataException();
+        var details = result.GetProperty("swapDetails");
+        string? Units(string key) => details.TryGetProperty(key, out var value) ? value.GetString() : null;
+        var report = new RouteStatus(result.GetProperty("status").GetString()!,
+            request.GetProperty("originAsset").GetString()!, request.GetProperty("destinationAsset").GetString()!,
+            result.GetProperty("updatedAt").GetDateTimeOffset(), Units("amountIn"), Units("amountOut"),
+            Units("refundedAmount"), Ids(details,"originChainTxHashes"), Ids(details,"destinationChainTxHashes"));
+        report.Validate(now);
+        return report;
     }
 }
 
@@ -70,48 +106,45 @@ sealed partial class PublicData
 
 public partial class Terminal
 {
-    DepositTerms? tracked;
+    TrackingPane? tracker;
 
-    void TrackEdited(object sender,RoutedEventArgs e)
+    void ToggleTracking(object sender, RoutedEventArgs e)
     {
-        tracked = null;
-        ResetReport();
+        if (tracker == null) ShowTracking(null);
+        else CloseTracking();
     }
 
-    void ResetReport()
+    internal void ShowTracking(DepositTerms? receipt)
     {
-        if(TrackState==null) return;
-        TrackState.Text="NO LOOKUP";
-        TrackDescription.Text="A status lookup does not confirm on-chain settlement.";
-        TrackPair.Text=TrackTime.Text="";
-        AllowStatus.IsChecked=false;
+        if (pending != null || tracker != null) return;
+        ClearOrder();
+        if (DirectoryPanel.IsVisible) CloseDirectory(this, new RoutedEventArgs());
+        Partner.Clear();
+        ClearQuote();
+        PreviewPane.Visibility = PreviewNote.Visibility = FeeHint.Visibility = OrderMode.Visibility = Visibility.Collapsed;
+        TrackMode.Content = "Back to preview";
+        SwapHeading.Text = "Track a deposit";
+        OrderSlot.Content = tracker = new TrackingPane(this, receipt);
+        OrderSlot.Visibility = Visibility.Visible;
+        Status.Text = "Local only. Confirm before checking with 1Click.";
+        Scroll.ScrollToHome();
     }
 
-    void ClearTracking(object sender,RoutedEventArgs e)
+    void CloseTracking()
     {
-        Deposit.Clear();
-        DepositMemo.Clear();
-        TrackEdited(sender,e);
+        if (tracker == null) return;
+        tracker.Clear();
+        tracker = null;
+        OrderSlot.Content = null;
+        OrderSlot.Visibility = Visibility.Collapsed;
+        PreviewPane.Visibility = PreviewNote.Visibility = FeeHint.Visibility = Visibility.Visible;
+        TrackMode.Content = "Track deposit";
+        SwapHeading.Text = "Preview a rate";
+        UpdatePair();
+        Status.Text = "Deposit details cleared.";
     }
 
-    async void TrackClick(object sender,RoutedEventArgs e)=>await ReadStatus();
-
-    Task ReadStatus()=>Run("Looking up one route with NEAR 1Click…",
-        "Unrecognized or mismatched route. No settlement confirmed.",async token=>
-    {
-        if(AllowStatus.IsChecked!=true) return "Confirm the one-time disclosure before lookup.";
-        var address=Deposit.Text;
-        var memo=DepositMemo.Text;
-        var receipt = tracked;
-        ResetReport();
-        var status=await data.Track(address,memo,receipt,token);
-        token.ThrowIfCancellationRequested();
-        if(Deposit.Text!=address || DepositMemo.Text!=memo || receipt!=tracked) return "Input changed. Status discarded.";
-        TrackState.Text=status.State.Replace('_',' ');
-        TrackDescription.Text=status.Description;
-        TrackPair.Text=status.Pair;
-        TrackTime.Text=$"Provider update   /   {status.Updated.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC";
-        return receipt == null ? "1Click report only. Verify funds in the receiving wallet." :
-            "Signed deposit terms matched. Verify settlement in your receiving wallet.";
-    });
+    internal Task ReadStatus(TrackingPane pane) => pane != tracker ? Task.CompletedTask :
+        Run("Checking with NEAR 1Click…", "Could not match this deposit. Check the original receipt.",
+            token => pane.Lookup(data, token));
 }
