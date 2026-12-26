@@ -42,7 +42,7 @@ sealed record CurveBook(PumpCurve[] Items, int Page, ulong Slot, DateTime At, Po
 sealed partial class PublicData
 {
     const string TokenProgram = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
-    const string Token2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+    internal const string Token2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
     // Base58-decoded SolZec mint. The quote mint in the Pump account is binary.
     static readonly byte[] QuoteKey = Convert.FromHexString("8769d3af5983df446c4ebf258400afda125d71c13f12c6147cfbca313c9ef213");
 

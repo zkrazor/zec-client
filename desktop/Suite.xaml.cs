@@ -138,6 +138,7 @@ public partial class Suite : Window
             if (!Views.Children.Contains(next)) Views.Children.Add(next);
             FitWallet();
             next.Visibility = Visibility.Visible;
+            if (next == terminal) terminal.MaskNative(main);
             if (Motion && next != checkout)
                 next.BeginAnimation(OpacityProperty, new DoubleAnimation(.4, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
         }
@@ -209,6 +210,7 @@ public partial class Suite : Window
 
     internal void WalletChanged()
     {
+        terminal?.MaskNative(main);
         if (current == overview && !locking) overview?.Refresh(main);
         else overview?.Conceal();
     }

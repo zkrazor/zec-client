@@ -38,6 +38,7 @@ public partial class Terminal : UserControl
     internal void Close()
     {
         closed = true;
+        portfolio?.Clear();
         ClearOrder();
         ClearTracking(this, new RoutedEventArgs());
         StopWatching();
@@ -58,6 +59,7 @@ public partial class Terminal : UserControl
 
     internal void LeaveTool()
     {
+        portfolio?.Clear();
         curves?.Clear();
         StopWatching();
         pending?.Cancel();
@@ -78,10 +80,16 @@ public partial class Terminal : UserControl
         var selected = int.Parse((string)((RadioButton)sender).Tag, Inv);
         ToolTitle.Text = selected switch {
             0 => "Zcash network", 1 => "ZEC / USD", 2 => "Swap & bridge", 3 => "Address privacy",
-            4 => "Payment request", 5 => "ZEC markets", 7 => "ZEC curves", _ => "NFT market"
+            4 => "Payment request", 5 => "ZEC markets", 7 => "ZEC curves", 8 => "Portfolio", _ => "NFT market"
         };
         if (selected == 7 && curves == null) CurveSlot.Content = curves = new CurvePane(this);
         if (selected != 7) curves?.Clear();
+        if (selected == 8)
+        {
+            if (portfolio == null) PortfolioSlot.Content = portfolio = new PortfolioPane(this);
+            MaskNative((Window.GetWindow(this) as Suite)?.main);
+        }
+        else portfolio?.Clear();
         (Window.GetWindow(this) as Suite)?.ToolChanged(selected);
         if (selected != 5 && PoolInput != null) ResetPoolQuote();
         if (selected != 6 && Checkout != null) { StopGallery(); ClearCheckout(); }
@@ -381,11 +389,13 @@ public partial class Terminal : UserControl
 
     internal void ClearWalletData()
     {
+        portfolio?.Clear();
         curves?.Clear();
         StopWatching();
         pending?.Cancel();
         ResetPoolQuote();
         ClearOrder();
+        PoolQuery.Clear();
         foreach (var field in new[] { Holding, Quantity, AddressInput, InvoiceTo, Due })
             field.Clear();
         Partner.Clear();

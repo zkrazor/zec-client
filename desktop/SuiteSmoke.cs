@@ -172,6 +172,11 @@ public partial class Suite
             CheckToolLayout();
             Check(s.terminal!.CurveSlot.Content is CurvePane && s.terminal.ToolTitle.Text == "ZEC curves", "curve view");
             Wallet.Capture(s, "suite-curves", 1236, 812);
+            s.Go("Terminal",8);
+            CheckToolLayout();
+            Check(s.terminal.PortfolioSlot.Content is PortfolioPane && s.terminal.ToolTitle.Text == "Portfolio", "portfolio");
+            Wallet.Capture(s,"suite-portfolio",1236,812);
+            wallet.TestPortfolioMask(s, (PortfolioPane)s.terminal.PortfolioSlot.Content);
             s.Go("Terminal", 5);
             var pools = s.terminal!.PoolList;
             var rows = new Pool[20];
@@ -210,6 +215,8 @@ public partial class Suite
                 s.Go("Terminal", tab);
                 CheckToolLayout();
             }
+            s.Go("Terminal",8);
+            CheckToolLayout();
             s.Go("NFTs");
             s.Width = 1236;
             s.Height = 812;

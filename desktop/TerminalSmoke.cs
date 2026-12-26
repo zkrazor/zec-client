@@ -116,7 +116,12 @@ public partial class Terminal
                 using var doc = JsonDocument.Parse(body);
                 var root = doc.RootElement;
                 var args = root.GetProperty("params");
-                if (root.GetProperty("method").GetString() == "getMultipleAccounts")
+                if (root.GetProperty("method").GetString() is "getAccountInfo" or "getTokenAccountsByOwner")
+                {
+                    if (request.Method != HttpMethod.Post) Bad = true;
+                    obj = PortfolioFixture(root);
+                }
+                else if (root.GetProperty("method").GetString() == "getMultipleAccounts")
                 {
                     if (request.Method != HttpMethod.Post) Bad = true;
                     obj = CurveFixture(root, Curve);
@@ -450,6 +455,8 @@ public partial class Terminal
             Check(!app.PoolWatch.IsEnabled && app.TapeHint.Visibility==System.Windows.Visibility.Visible && app.PoolTrades.Text=="No trades loaded." && app.TapeAge.Text=="" && app.PoolMeasure.Count==0,"clear stale trades");
             Page(7);
             await app.TestCurves(replay, Check);
+            Page(8);
+            await app.TestPortfolio(replay, Check);
             Page(6);
             Check(app.PoolSwap.Visibility == System.Windows.Visibility.Collapsed && app.PoolInput.Text == "", "clear previous quote");
             int beforeBook = replay.Seen.Count;

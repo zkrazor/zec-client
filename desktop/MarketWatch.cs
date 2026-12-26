@@ -31,6 +31,11 @@ public partial class Terminal
             PriceWatch.Content = "Stop updates";
             Status.Text = "Checking Coinbase every minute while Markets is open.";
         }
+        else if (target == "portfolio" && portfolio?.Watch.IsEnabled == true && portfolio.Snapshot != null)
+        {
+            portfolio.Watch.Content = "Stop updates";
+            Status.Text = "Sending this address to Solana RPC every minute while Portfolio is open.";
+        }
         else if (target == "curves" && curves?.Watch.IsEnabled == true && curves.Book != null)
         {
             curves.Watch.Content = "Stop updates";
@@ -64,6 +69,7 @@ public partial class Terminal
         watching = "";
         NodeWatch.Content = PriceWatch.Content = "Update every minute";
         PoolWatch.Content = "Update every minute";
+        if (portfolio != null) portfolio.Watch.Content = "Update every minute";
         if (curves != null) curves.Watch.Content = "Update every minute";
         Status.Text = "Automatic updates stopped.";
     }
@@ -82,13 +88,16 @@ public partial class Terminal
         var previousMarket = market;
         var previousPool = PoolLine.Points;
         var previousBook = curves?.Book;
+        var previousPortfolio = portfolio?.Snapshot;
         if (watching == "node") await ReadNode(publicSource);
         else if (watching == "pool") await RefreshTape();
+        else if (watching == "portfolio" && previousPortfolio != null) await RefreshPortfolio(true);
         else if (watching == "curves" && previousBook != null) await RefreshCurves(previousBook.Page, true);
         else if (watching == "market") await ReadMarket(dailyChart);
         else { StopWatching(); return; }
         if (version != watchVersion) return;
         if (ReferenceEquals(previousTip,tip) && ReferenceEquals(previousMarket,market) &&
+            ReferenceEquals(previousPortfolio,portfolio?.Snapshot) &&
             ReferenceEquals(previousBook,curves?.Book) && ReferenceEquals(previousPool,PoolLine.Points))
         {
             string error = Status.Text;
