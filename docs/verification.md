@@ -36,6 +36,8 @@ The Windows tests use temporary profiles, a loopback replay server and hidden ap
 
 ## Interpret the results
 
+The `main` branch can include changes awaiting release qualification. A passing report applies only to its recorded revision.
+
 The gate places reports and benchmark executables under `.git/zec-gate`. Keep them local. Changes are compared with both the original workload and the previous accepted revision. Desktop comparisons require a passing reference package on the same machine.
 
 The historical desktop baseline pins a different SDK and runtime. Keep the required .NET 9 toolchain isolated for that comparison. The current desktop, checkout and playground use .NET 10. A development comparison is not a clean release qualification.

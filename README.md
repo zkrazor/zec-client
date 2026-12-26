@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">ZEC Client</h1>
 <p align="center">
-  A performance-first Zcash client for shielded payments, market data and chain analytics.
+  A performance-first Zcash desktop client for shielded payments, chain analytics and market tools.
 </p>
 <p align="center">
   <a href="#build-and-run">Build</a> ·
@@ -20,7 +20,7 @@
 
 > [!WARNING]
 > **Windows x64 · 0.1.0-beta.9 · Unreleased**
-> This development tree opens mainnet by default. Mainnet transactions spend real ZEC. The software is unsigned, experimental and unaudited. Use disposable profiles with `--testnet` or `--lab` for evaluation. See [verification status](#verification-status) for the scope of the mainnet checks.
+> Home opens with mainnet selected. Mainnet transactions spend real ZEC. The software is unsigned, experimental and unaudited. Use disposable profiles with `--testnet` or `--lab` for evaluation. See [verification status](#verification-status) for the scope of the mainnet checks.
 
 ![Home with an empty local wallet list, shortcuts and no market feed loaded](docs/mainnet.png)
 
@@ -51,7 +51,7 @@ The build fetches both locked Rust dependency sets and assembles the desktop, ch
 
 ## Explore the terminal
 
-Choose **Terminal** in the wallet or run `.\target\ZecClient\ZecClient.exe --terminal` from the repository root. The terminal opens offline without loading a wallet. Load a snapshot on demand. On Network, Markets, Portfolio, Venues and Curves, you can also enable one-minute updates for the current data source. On Venues this refreshes only the selected pool's chart and trades.
+Choose **Terminal** in the sidebar or run `.\target\ZecClient\ZecClient.exe --terminal` from the repository root. The terminal opens offline without loading a wallet. Load a snapshot on demand. On Network, Markets, Portfolio, Venues and Curves, you can also enable one-minute updates for the current data source. On Venues this refreshes only the selected pool's chart and trades.
 
 | View | What you can do | Source |
 | --- | --- | --- |
@@ -67,7 +67,7 @@ Choose **Terminal** in the wallet or run `.\target\ZecClient\ZecClient.exe --ter
 
 Invoices show ZEC on mainnet, TAZ on testnet and synthetic ZEC on regtest. Verify the network, amount and recipient before sharing a request.
 
-Search 218 external assets by name, network or ID. Previews use public examples. On supported routes, **Use external wallets** requests signed deposit terms for native ZEC paired with SOL, USDC or bridged ZEC on Solana. This opt-in path shares both addresses with 1Click and requires transparent Zcash. You send from an external wallet. A provider report alone cannot establish settlement. Read the [external wallet guide](FIRST-RUN.md#review-an-external-swap) before requesting terms. Funding, refund and delivery through this interface remain unverified.
+Search the [bundled asset directory](TERMINAL.md#quote-checks) by name, network or ID. Previews use public examples. On supported routes, **Use external wallets** requests signed deposit terms for native ZEC paired with SOL, USDC or bridged ZEC on Solana. This opt-in path shares both addresses with 1Click and requires transparent Zcash. You send from an external wallet. A provider report alone cannot establish settlement. Read the [external wallet guide](FIRST-RUN.md#review-an-external-swap) before requesting terms. Funding, refund and delivery through this interface remain unverified.
 
 **NFTs** opens the zkSNARKs gallery and checkout in the same window. Sign in with Zilk Road, confirm the delivery account and review a fixed-price order. The wallet asks for approval to sign, then asks again before broadcast. This integration uses the marketplace’s web contract. Live order creation, deposit and delivery still need verification. A confirmed transaction alone does not prove ownership.
 
@@ -91,13 +91,13 @@ The current payment builder supports one or two confirmed Ironwood inputs, an Or
 
 ### Verification status
 
-The packaged wallet received a shielded mainnet payment and waited for confirmations before spending it. A single-input transfer between two profiles then mined. Both profiles recorded the same transaction ID and height. The sender's debit matched the recipient's credit plus the reviewed fee, and the change matched the signed review.
+An earlier packaged build received a shielded mainnet payment and waited for confirmations before spending it. A single-input transfer between two profiles then mined. Both profiles recorded the same transaction ID and height. The sender's debit matched the recipient's credit plus the reviewed fee, and the change matched the signed review.
 
 Each profile was restored from its encrypted backup in an isolated directory. Rescanning reproduced the mined history and balance. The original outbox stayed in place. A backup alone cannot reconstruct pending submissions.
 
 An unfunded mainnet profile scanned 64 blocks. Restoring its encrypted backup offline reproduced the same Orchard-only address and wallet birthday. The restored profile rescanned the same blocks and reached the same checkpoint. Both a wrong passphrase and an altered backup were rejected.
 
-The lost-response and retry checks used synthetic notes on a local server. The retry submitted identical bytes for the same transaction. The live payment was submitted once.
+The live payment was submitted once. The lost-response and retry checks used synthetic notes on a local server. The retry submitted identical bytes for the same transaction. These checks cover the native wallet. Marketplace delivery and external swap settlement require separate verification.
 
 ## Verify a payment offline
 
@@ -163,6 +163,7 @@ The wallet runs Rust. These checks run in development. They cover the modeled ru
 | Sync | The server sees the requesting IP and block range. The client checks network, upgrade, hash links and shielded tree frontiers, then commits each scan atomically. |
 | Broadcast | The server receives the signed transaction and can link it to the connection. A retry resends the same bytes. |
 | Trust | A light client relies on its selected server for the chain it sees. Use an indexer backed by your own validating node for independent consensus verification. |
+| Saved accounts and receipts | Windows protects saved watch-only addresses and swap receipts for the current Windows user. They remain accessible to that user when the wallet is locked. Clearing a lookup leaves saved entries intact. |
 | Terminal | Public data and previews are optional. Jupiter receives the selected token pair and amount. External deposits disclose the receiving and refund addresses, amount and pair. Artwork requests reveal visible token numbers to Zilk Road. Select **Text only** before loading to omit those requests. |
 | Checkout | Zilk Road sees the delivery account and order. The wallet receives an invoice through a local pipe. The order code and web session stay outside the wallet. |
 | Incoming memos | A manual lookup discloses one transaction ID to your selected server. The wallet decrypts the message locally. |
@@ -175,27 +176,13 @@ For paired workloads, a latency increase over **5%**, throughput loss over **5%*
 
 The [benchmark methodology](tools/README.md) and [absolute budgets](tools/budgets.json) cover compact blocks, payment verification, signing, proving, extraction and desktop startup. Run the [verification steps](docs/verification.md) on the intended machine.
 
-### Historical benchmark
+### Windows verification
 
-These figures describe an earlier revision. Run the gate on the current checkout before comparing builds.
+The [portfolio revision](https://github.com/zecclient/zec-client/tree/6a455705011abadb5f2d9b82d3675231212797b1) passed the full Windows checks on 26 December 2026. All eight workloads passed against the fixed and previous references. Two clean builds matched the 17 files in its desktop package.
 
-On 25 December 2026, [beta 9](https://github.com/zecclient/zec-client/tree/a8800ebcf93d59e8a281913d656bcf6e7173a2c5) passed the Windows x64 checks on a Ryzen 3 3100 with .NET 10. All eight Rust workloads passed against the original and previous qualified builds. The table reports the candidate measurements paired with the previous build. The packaged terminal completed its offline workflow in **2.12 seconds** with a peak working set of **117.3 MiB**.
+The [launch and rune revision](https://github.com/zecclient/zec-client/tree/0ec6b7a9880e55230b9df20c0716aeb0c88b6d9b) passed the desktop workflows, wallet replays and payment retry checks. Its full run stopped at the offline lab startup comparison. The recheck was also inconclusive. Only 66 of 121 pairs met the 5% limit, below the required 71. **Release qualification remains open.**
 
-| Workload | Measured | Sample |
-| --- | ---: | --- |
-| Desktop launch cycle | 641 ms | Median, 9 pairs including shutdown |
-| Replay 64 compact blocks | 42.09 ms | Median p95, 31 pairs |
-| Replay peak memory | 10.3 MiB | Median, 31 pairs |
-| SDK proposal review | 1.38 ms | Median p95, 31 pairs of 151 checks |
-| CLI proposal review | 36.64 ms | Median p95, 61 pairs of 20 fresh launches |
-| Lab proposal review | 1.39 ms | Median p95, 31 pairs |
-| Lab note scan | 2.87 ms | Median p95, 9 pairs of 151 scans |
-| Warm proof generation | 1.74 s | Median, 16 pairs with four workers |
-| Warm extraction and verification | 8.86 ms | Median, 16 pairs |
-
-A clean rebuild of that revision on the same machine reproduced its package, ZIP archive, developer CLI and playground host byte for byte. A second machine has yet to reproduce the results. The software remains unsigned and unaudited.
-
-These local measurements exclude network latency, block production and confirmation time. The wallet worker starts a fresh process for each signing session, so a warm lab proof does not measure end-to-end send time.
+The startup test measures the offline lab process from launch through the first worker response, layout and exit. Home, wallet synchronization and network confirmation times are separate measurements. Use the [verification guide](docs/verification.md) to reproduce the comparisons on one machine.
 
 ## Source map
 
