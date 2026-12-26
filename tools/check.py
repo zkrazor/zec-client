@@ -42,13 +42,25 @@ def digest(file):
     return hashlib.sha256(file.read_bytes()).hexdigest()
 
 
+def cargo_target(root, base):
+    # Rust may reuse a newer artifact from a different copy of the same crate.
+    local = root / "target"
+    if not base:
+        return local
+    shared = (root / base).resolve()
+    if shared == local:
+        return local
+    checkout = os.path.normcase(str(root.resolve()))
+    return shared / hashlib.sha256(os.fsencode(checkout)).hexdigest()[:16]
+
+
 def configure():
     if sys.platform != "win32" or ct.sizeof(ct.c_void_p) != 8:
         raise ValueError("Windows x64 required for the peak working set probe")
     if config("cargoHome"):
         os.environ["CARGO_HOME"] = config("cargoHome")
-    if config("target"):
-        os.environ["CARGO_TARGET_DIR"] = config("target")
+    base = config("target") or os.environ.get("CARGO_TARGET_DIR")
+    os.environ["CARGO_TARGET_DIR"] = str(cargo_target(ROOT, base))
     os.environ["CARGO_NET_OFFLINE"] = "true"
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     if not os.environ.get("LIB"):
@@ -187,8 +199,7 @@ def gate(report, cache, scratch):
     report["playground"] = playground.gate(cache / report["revision"] / "playground")
     print("Playground", report["playground"]["metrics"], flush=True)
     head = report["revision"]
-    target = Path(output("cargo", "locate-project", "--workspace", "--message-format", "plain")).parent
-    target = Path(os.environ.get("CARGO_TARGET_DIR", target / "target")).resolve()
+    target = Path(os.environ["CARGO_TARGET_DIR"])
     lab=build_cli(target)
     testnet_cargo(ROOT,target,"fmt","--all","--","--check")
     testnet_cargo(ROOT,target,"clippy","--quiet","--locked","--release","--workspace","--all-targets","--","-D","warnings")

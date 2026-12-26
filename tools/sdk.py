@@ -117,4 +117,4 @@ if __name__ == "__main__":
     import check
     os.chdir(check.ROOT)
     check.configure()
-    verify(check.ROOT, Path(os.environ.get("CARGO_TARGET_DIR", check.ROOT / "target")).resolve())
+    verify(check.ROOT, Path(os.environ["CARGO_TARGET_DIR"]))

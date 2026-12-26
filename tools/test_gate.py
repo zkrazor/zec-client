@@ -9,6 +9,29 @@ BUDGET = dict(p95_ns=150, ops_s=5000, peak_bytes=15000)
 
 
 class GateTests(unittest.TestCase):
+    def test_checkouts_do_not_share_compiled_workspaces(self):
+        import tempfile
+        from pathlib import Path
+        from check import cargo_target
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            left, right = base / "one/client", base / "two/client"
+            shared = base / "build"
+            for path in (left, right, shared):
+                path.mkdir(parents=True)
+            a, b = (cargo_target(root, shared) for root in (left, right))
+            self.assertEqual(a, cargo_target(left, shared / "../build"))
+            self.assertEqual(a.parent, shared)
+            self.assertEqual(cargo_target(left, None), left / "target")
+            self.assertEqual(cargo_target(left, "target"), left / "target")
+            for suffix in ("", "-testnet", "-sdk"):
+                with self.subTest(workspace=suffix):
+                    stale = Path(str(a) + suffix) / "release" / "lib.rlib"
+                    stale.parent.mkdir(parents=True)
+                    stale.write_bytes(b"old SDK")
+                    self.assertFalse((Path(str(b) + suffix) / "release" / "lib.rlib").exists())
+
     def test_playground_checks_every_sample(self):
         from playground import limits
         row = dict(verify_ms=900, ready_ms=620, cancel_ms=40, ui_peak_bytes=140000000)

@@ -17,7 +17,9 @@ Run these commands from the repository root. Start with the [Windows prerequisit
 | `python tools/playground.py --check` | Run the [proof editor](../playground/README.md) with the local compilers, isolation checks and timing limits |
 | `python tools/check.py` | Run the full gate in a clean, prepared benchmark checkout |
 
-Install `grpcio` for loopback replay. The [compiler setup](../playground/README.md#build-and-check) pins Lean 4.37.0, Rattle 0.4.0 and Z3 5.1.0. Optional local Git settings `zec.cargoHome` and `zec.target` choose Cargo's cache and output directories. Use a separate output directory for each checkout to avoid stale artifacts from a different revision.
+Install `grpcio` for loopback replay. The [compiler setup](../playground/README.md#build-and-check) pins Lean 4.37.0, Rattle 0.4.0 and Z3 5.1.0.
+
+The gate and SDK checks use the checkout's own `target` directory by default. Set `zec.cargoHome` in local Git config to share downloaded dependencies. If you set an external build directory with `zec.target` or `CARGO_TARGET_DIR`, each checkout gets a separate subdirectory. This prevents an older checkout's SDK from being linked into a newer wallet. The first run with an existing shared directory will rebuild the artifacts. The local Git setting takes precedence.
 
 The gate stores local reports and reference executables under `.git/zec-gate`. Keep each accepted report with its matching binaries. The desktop comparison checks their hashes before timing. Follow the [reference setup](../docs/verification.md#interpret-the-results) before running comparisons on a new machine.
 
