@@ -12,6 +12,7 @@
 - View native ZEC from an unlocked wallet alongside public Solana balances. Keep wallet addresses in memory and stop updates on exit.
 - Inspect Pump.fun curves priced in bridged ZEC by mint or pool, with local price impact estimates and optional minute updates.
 - Review signed 1Click deposit instructions for SOL, USDC and bridged ZEC on Solana against native ZEC. Require a transparent Zcash wallet and a separate external transfer.
+- Check Solana and Ethereum address formats offline alongside Zcash receiver inspection. Open a Solana address in Portfolio without starting a lookup.
 - Browse zkSNARKs with on-demand thumbnails, local search and a text-only option.
 - Add experimental Zilk Road sign-in, native fixed-price order review and a shielded payment handoff.
 - Separate saved wallet names from balance visibility on Home. Show mined payments as selectable rows with confirmation counts and transaction IDs.

@@ -29,6 +29,16 @@ Home, Wallet, Terminal, NFTs, Lab and Testnet share one Windows application. Che
 
 Network, Markets, Portfolio, Curves and the selected pool under Venues can refresh once a minute after an explicit request. For a pool, only its prices and trades refresh. Switching pools or opening a Jupiter quote stops that watch. Changing views, stopping updates or a failed refresh ends polling. Requests are bounded and cancellable. The terminal's HTTP data client bypasses proxies and follows no redirects. Embedded sign-in uses WebView2 networking and the merchant's own page resources. Successful snapshots stay in the process until refreshed or closed. Snapshots are not consensus verification or wallet synchronization. A server can report inaccurate data. Loopback authentication is for a trusted local service only. Never expose that RPC port publicly.
 
+## Address privacy
+
+Choose a network in **Privacy**, paste a public address and select **Inspect locally**. This checks what an address can reveal without looking up balances or transfers. Never paste a private key. Switching networks or leaving the panel clears the input.
+
+- **Zcash** decodes the network and available receivers. A unified address may support both shielded and public payments. Check which receiver the sender will use.
+- **Solana** checks the [32-byte address format](https://solana.com/docs/core/accounts/account-structure). An address can also refer to a program or token mint. **Open in Portfolio** copies a candidate address inside the app. **Load balances** sends it to Solana RPC.
+- **Ethereum** checks for [40 hexadecimal characters after `0x`](https://ethereum.org/en/developers/docs/accounts/). The same format is used by multiple chains. This does not check capitalization against a checksum or determine the network.
+
+The format checks cannot establish account ownership, past activity or whether a particular transfer is private.
+
 ## Collectibles
 
 **NFTs** reads the [zkSNARKs](https://zksnarks.net/) collection on demand. Search, filter and saved items stay in memory. The gallery requests up to six visible PNGs with two concurrent reads and a cache of 18 thumbnails. Selecting **Text only** stops pending image loads and clears the cache. It cannot undo prior network requests.

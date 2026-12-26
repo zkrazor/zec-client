@@ -61,7 +61,7 @@ Choose **Terminal** in the wallet or run `.\target\ZecClient\ZecClient.exe --ter
 | Venues | Check bridged ZEC supply, pool charts, recent trades and perpetual funding. Compare Solana swap estimates. | Solana RPC, GeckoTerminal, Hyperliquid and Jupiter |
 | [Curves](TERMINAL.md#curves) | Find Pump.fun tokens priced in bridged ZEC. Inspect reserves and estimate price impact before fees. | GeckoTerminal and Solana RPC |
 | [Swap / Bridge](TERMINAL.md#check-a-deposit) | Preview rates, review signed deposit terms and check reported transfers and refunds. Save receipts locally if needed. | NEAR Intents 1Click |
-| Privacy | Inspect the receiver types in an address | Local |
+| [Privacy](TERMINAL.md#address-privacy) | Inspect Zcash receivers or check what a Solana or Ethereum address can reveal | Local |
 | NFTs | Browse zkSNARKs, inspect traits and fixed asks, open the [experimental checkout](TERMINAL.md#collectibles) | Zilk Road |
 | Payments | Generate a ZIP 321 payment request and QR code | Local |
 
