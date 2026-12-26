@@ -102,6 +102,8 @@ The [editor checks](playground.py) cover compiler changes, process isolation, in
 
 ## Package integrity
 
+Each package build regenerates desktop markup with `dotnet build --no-incremental`. Reusing the previous WPF output after a partial XAML change can leave an extra generated helper in the assembly. The clean rebuild still checks every file and the archive byte for byte.
+
 The desktop, wallet and lab have independent versions. The [wallet policy manifest](../testnet/policy/Cargo.toml) keeps the shared source inside Cargo's workspace dependency graph so the crate identifier stays stable across checkout paths. The gate compares both policy manifests.
 
 The [release step](release.py) checks the candidate's report, rebuilds the desktop, CLI and editor from source and compares digests. The developer CLI verifies the ZIP against the rebuilt archive. Its tests include a damaged file, a missing file and a mismatched digest. The editor and compiler copies stay outside the desktop ZIP.

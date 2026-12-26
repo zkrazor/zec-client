@@ -190,11 +190,17 @@ The [benchmark methodology](tools/README.md) and [absolute budgets](tools/budget
 
 ### Windows verification
 
-The [portfolio revision](https://github.com/zecclient/zec-client/tree/6a455705011abadb5f2d9b82d3675231212797b1) passed the full Windows checks on 26 December 2026. All eight workloads passed against the fixed and previous references. Two clean builds matched the 17 files in its desktop package.
+The [26 December 2026 Windows run](https://github.com/zecclient/zec-client/tree/214f9ffe9be91dc706abe156e8933ac809674cd9) passed all eight workloads against both references. The offline lab launch met the 5% limit in 21 of 31 pairs against the fixed reference and 14 of 17 against the previous build.
 
-The [launch and rune revision](https://github.com/zecclient/zec-client/tree/0ec6b7a9880e55230b9df20c0716aeb0c88b6d9b) passed the desktop workflows, wallet replays and payment retry checks. Its full run stopped at the offline lab startup comparison. The recheck was also inconclusive. Only 66 of 121 pairs met the 5% limit, below the required 71. **Release qualification remains open.**
+| Windows x64 measurement | Elapsed | Peak working set |
+| --- | ---: | ---: |
+| Home launch, first render and exit | 890 ms | 102.2 MiB |
+| Suite navigation | 4.88 s | 140.5 MiB |
+| Terminal workflow | 7.11 s | 167.7 MiB |
 
-The startup test measures the offline lab process from launch through the first worker response, layout and exit. Home, wallet synchronization and network confirmation times are separate measurements. Use the [verification guide](docs/verification.md) to reproduce the comparisons on one machine.
+The Home probe recorded zero managed network attempts. It covers the desktop process through shutdown. The wallet replays measured a maximum UI pause of 33 ms on each network. These are local measurements. Live sync and payment confirmation depend on the network.
+
+**Release qualification remains open.** The clean rebuild of that revision differed in one of 17 desktop files. An incremental WPF build retained a generated helper in `ZecClient.dll`. Package builds now regenerate the markup. Follow the [verification guide](docs/verification.md) to test and rebuild the exact candidate.
 
 ## Source map
 

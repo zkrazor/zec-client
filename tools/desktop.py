@@ -31,7 +31,8 @@ def build(lab, package):
     package.mkdir(parents=True,exist_ok=True)
     env=dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1",
              DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="true")
-    sp.run(["dotnet","build","-c","Release","--nologo","-v","quiet","-o",package],
+    # A partial XAML build can retain GeneratedInternalTypeHelper from an earlier view.
+    sp.run(["dotnet","build","-c","Release","--no-incremental","--nologo","-v","quiet","-o",package],
            cwd="desktop",env=env,check=True,timeout=180)
     with tempfile.TemporaryDirectory() as output:
         sp.run(["dotnet", "build", "-c", "Release", "--nologo", "-v", "quiet", "-o", output,
