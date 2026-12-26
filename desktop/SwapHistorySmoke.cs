@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -24,6 +25,12 @@ public partial class Terminal
         var vault = new SwapHistory(SwapHistory.Root);
         var first = vault.Read().Single();
         check(first.Memo == "123" && first.Last!.State == "REFUNDED" && first.Signature == null, "manual receipt saved");
+        var legacy = JsonSerializer.SerializeToNode(new[] { first })!;
+        legacy[0]!["Last"]!.AsObject().Remove("Deposited");
+        File.WriteAllBytes(file, ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(legacy),
+            "ZecClient/SwapHistory/1"u8.ToArray(), DataProtectionScope.CurrentUser));
+        check(vault.Read().Single().Last is { Deposited: null, Paid: "0" }, "legacy receipt has no deposit amount");
+        File.WriteAllBytes(file, stored);
         CloseTracking();
         check(pane.Report == null && pane.Deposit.Text == "" && pane.SavedRows.Children.Count == 0, "close clears lookup");
         ShowTracking(null);
@@ -32,6 +39,7 @@ public partial class Terminal
         check(reopened.SavedRows.Children.Count == 1 && reopened.AllowStatus.IsChecked != true, "browse offline");
         ((Button)reopened.SavedRows.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         check(reopened.Report?.State == "REFUNDED" && reopened.Source.Text.Contains("offline") &&
+            reopened.Deposited.Text == "1.2346 ZEC" && reopened.Paid.Text == "0 ZEC" &&
             reopened.DepositMemo.Text == "123" && reopened.AllowStatus.IsChecked != true, "reopen saved report");
         await ReadStatus(reopened);
         check(replay.Seen.Count == prior, "reopening does not contact the provider");

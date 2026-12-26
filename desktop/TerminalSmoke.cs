@@ -111,7 +111,12 @@ public partial class Terminal
                 if(request.Method!=HttpMethod.Get || request.Headers.Contains("X-API-Key")) Bad=true;
                 obj=new{status=State,updatedAt=DateTimeOffset.UtcNow,
                     swapDetails = new {
-                        amountIn = "123450000", amountOut = State == "SUCCESS" ? "987650000" : null,
+                        depositedAmount = State switch {
+                            "PENDING_DEPOSIT" => null, "KNOWN_DEPOSIT_TX" => "0",
+                            "INCOMPLETE_DEPOSIT" => "12500000", _ => "123460000"
+                        },
+                        amountIn = State switch { "SUCCESS" => "123450000", "REFUNDED" => "0", _ => null },
+                        amountOut = State == "SUCCESS" ? "987650000" : null,
                         refundedAmount = State == "REFUNDED" ? "123449000" : "0",
                         originChainTxHashes = new[] { new { hash, explorerUrl = "ignored" } },
                         destinationChainTxHashes = new[] { new { hash = new string('B',88) } }
@@ -630,7 +635,14 @@ public partial class Terminal
                 tracking.AllowStatus.IsChecked=true;
                 await app.ReadStatus(tracking);
                 Check(tracking.AllowStatus.IsChecked==false && tracking.TrackState.Text==state.Replace('_',' '),"one-time lookup");
-                Check(tracking.Paid.Text == "1.2345 ZEC" &&
+                string deposited = state switch {
+                    "PENDING_DEPOSIT" => "Unreported", "KNOWN_DEPOSIT_TX" => "0 ZEC",
+                    "INCOMPLETE_DEPOSIT" => "0.125 ZEC", _ => "1.2346 ZEC"
+                };
+                Check(tracking.Deposited.Text == deposited, "reported deposit");
+                Check(tracking.Paid.Text == (state switch {
+                        "SUCCESS" => "1.2345 ZEC", "REFUNDED" => "0 ZEC", _ => "Unreported"
+                    }) &&
                     tracking.Received.Text == (state == "SUCCESS" ? "0.98765 SOL" : "Unreported") &&
                     tracking.Refunded.Text == (state == "REFUNDED" ? "1.23449 ZEC" : "0 ZEC"), "reported units");
                 Check(tracking.TransactionId.Text == new string('a',64), "origin transaction");
@@ -643,6 +655,7 @@ public partial class Terminal
                     var report = tracking.Report!;
                     foreach (var malformed in new[]
                     {
+                        report with { Deposited = "-1" }, report with { Deposited = "2100000000000001" },
                         report with { Received = "01" }, report with { Refunded = "-1" },
                         report with { Paid = "2100000000000001" }, report with { SourceIds = ["https://example.com"] },
                         report with { DestinationIds = new string[33] }, report with { Destination = Asset.Native.Id },
@@ -666,7 +679,9 @@ public partial class Terminal
             replay.Memo="999";
             tracking.AllowStatus.IsChecked=true;
             await app.ReadStatus(tracking);
-            Check(tracking.TrackState.Text=="NO LOOKUP" && tracking.TrackTime.Text=="" && tracking.TransactionId.Text=="" && tracking.Received.Text=="","memo mismatch clears previous result");
+            Check(tracking.TrackState.Text == "NO LOOKUP" && tracking.TrackTime.Text == "" && tracking.TransactionId.Text == "" &&
+                tracking.Deposited.Text == "" && tracking.Paid.Text == "" && tracking.Received.Text == "" &&
+                tracking.Refunded.Text == "", "memo mismatch clears previous result");
             replay.Memo="123";
             replay.State="UNKNOWN";
             tracking.AllowStatus.IsChecked=true;

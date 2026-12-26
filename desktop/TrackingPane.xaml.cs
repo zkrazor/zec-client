@@ -55,7 +55,7 @@ public partial class TrackingPane : UserControl
         TrackPair.Text = saved?.Pair ?? (Terms == null ? "Swap or bridge" :
             Terms.Swap.Route.From.Name + "  →  " + Terms.Swap.Route.To.Name);
         TrackDescription.Text = "Check one deposit. Confirm any payment in the receiving wallet.";
-        TrackTime.Text = Paid.Text = Received.Text = Refunded.Text = IdLabel.Text = "";
+        TrackTime.Text = Deposited.Text = Paid.Text = Received.Text = Refunded.Text = IdLabel.Text = "";
         TransactionId.Clear();
         Numbers.Visibility = Transactions.Visibility = Visibility.Collapsed;
         EmptyArt.Visibility = Visibility.Visible;
@@ -91,6 +91,7 @@ public partial class TrackingPane : UserControl
         TrackPair.Text = status.Pair;
         TrackTime.Text = $"Updated by 1Click   /   {status.Updated.UtcDateTime:dd MMM yyyy   HH:mm:ss} UTC";
         var from = RouteStatus.AssetById(status.Origin);
+        Deposited.Text = RouteStatus.Amount(from, status.Deposited);
         Paid.Text = RouteStatus.Amount(from, status.Paid);
         Received.Text = RouteStatus.Amount(RouteStatus.AssetById(status.Destination), status.Received);
         Refunded.Text = RouteStatus.Amount(from, status.Refunded);

@@ -139,7 +139,7 @@ Open **Swap / Bridge** and choose **Track & history**. Enter the 1Click deposit 
 
 **Track deposit** carries the signed receipt into the status form in memory. A returned quote must still match the signed terms, even after the sending window closes. Editing the deposit or memo discards that receipt and starts a manual lookup.
 
-The [1Click report](https://docs.near-intents.org/api-reference/oneclick/check-swap-execution-status) shows amounts sent, received and refunded when available. Missing amounts are **Unreported**. Use **Next** to review the origin and destination transaction IDs. The app never opens a provider-supplied explorer link. Verify success or a refund in your wallet. Do not resend a deposit based on the report alone.
+The [1Click report](https://docs.near-intents.org/api-reference/oneclick/check-swap-execution-status) lists the deposit, swap input, swap output and refund separately. A partial deposit can appear before a swap executes. Missing amounts show **Unreported**, including deposits on older saved receipts. A reported zero shows the asset symbol. Use **Next** to review the origin and destination transaction IDs. The app never opens a provider-supplied explorer link. Verify success or a refund in your wallet. Do not resend a deposit based on the report alone.
 
 ### Save a receipt
 

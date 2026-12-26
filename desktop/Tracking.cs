@@ -8,8 +8,10 @@ using System.Windows;
 
 namespace ZecClient;
 
+// Older saved receipts store the swap input as Paid and omit the deposit amount.
 sealed record RouteStatus(string State, string Origin, string Destination, DateTimeOffset Updated,
-    string? Paid, string? Received, string? Refunded, string[] SourceIds, string[] DestinationIds)
+    string? Paid, string? Received, string? Refunded, string[] SourceIds, string[] DestinationIds,
+    string? Deposited = null)
 {
     internal static Asset AssetById(string id) => id == Asset.Native.Id ? Asset.Native :
         Asset.Others.SingleOrDefault(a => a.Id == id) ?? throw new InvalidDataException();
@@ -50,6 +52,7 @@ sealed record RouteStatus(string State, string Origin, string Destination, DateT
         if ((from == Asset.Native) == (to == Asset.Native) ||
             Updated > now.AddSeconds(30) || Updated.Year < 2024) throw new InvalidDataException();
         _ = Description;
+        _ = Amount(from, Deposited);
         _ = Amount(from, Paid);
         _ = Amount(to, Received);
         _ = Amount(from, Refunded);
@@ -76,7 +79,8 @@ sealed record RouteStatus(string State, string Origin, string Destination, DateT
         var report = new RouteStatus(result.GetProperty("status").GetString()!,
             request.GetProperty("originAsset").GetString()!, request.GetProperty("destinationAsset").GetString()!,
             result.GetProperty("updatedAt").GetDateTimeOffset(), Units("amountIn"), Units("amountOut"),
-            Units("refundedAmount"), Ids(details,"originChainTxHashes"), Ids(details,"destinationChainTxHashes"));
+            Units("refundedAmount"), Ids(details,"originChainTxHashes"), Ids(details,"destinationChainTxHashes"),
+            Units("depositedAmount"));
         report.Validate(now);
         return report;
     }
