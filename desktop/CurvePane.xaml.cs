@@ -23,6 +23,7 @@ public partial class CurvePane : UserControl
 
     internal void Clear()
     {
+        CloseDirectory();
         LookupMint.Clear();
         ResetList();
     }

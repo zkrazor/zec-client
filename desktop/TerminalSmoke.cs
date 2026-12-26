@@ -48,6 +48,7 @@ public partial class Terminal
         internal ExternalSwap? Order;
         internal string State="PROCESSING", Memo="123";
         internal int JupiterCase;
+        internal int IndexHeight = 125;
         internal int SupplyDigits=6;
         internal int SupplySlot=123456;
         internal const string DepositId="11111111111111111111111111111111";
@@ -87,6 +88,13 @@ public partial class Terminal
                 var art = new StreamContent(typeof(Terminal).Assembly.GetManifestResourceStream("Ghost.png")!);
                 art.Headers.ContentType = new("image/png");
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = art };
+            }
+            if (u.AbsoluteUri is PublicData.LaunchUrl or PublicData.RuneUrl)
+            {
+                if (request.Method != HttpMethod.Get || request.Content != null || request.Headers.Contains("Cookie"))
+                    Bad = true;
+                object data = u.AbsoluteUri == PublicData.LaunchUrl ? LaunchFixture() : RuneFixture(IndexHeight);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(data)) };
             }
             if (u.AbsoluteUri == PublicData.CollectionUrl)
             {
@@ -529,6 +537,7 @@ public partial class Terminal
             Check(!app.PoolWatch.IsEnabled && app.TapeHint.Visibility==System.Windows.Visibility.Visible && app.PoolTrades.Text=="No trades loaded." && app.TapeAge.Text=="" && app.PoolMeasure.Count==0,"clear stale trades");
             Page(7);
             await app.TestCurves(replay, Check);
+            await app.TestListings(replay, Check);
             Page(8);
             await app.TestPortfolio(replay, Check);
             Page(6);

@@ -3,15 +3,16 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
  <Grid Margin="0,7,0,0">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-  <DockPanel Margin="5,0,0,13">
+  <DockPanel x:Name="HeaderBar" Margin="5,0,0,13">
    <Button DockPanel.Dock="Right" Content="Load curves" Click="Discover" Style="{StaticResource Primary}"/>
    <Button DockPanel.Dock="Right" Content="Update every minute" x:Name="Watch" Click="WatchClick" IsEnabled="False" Margin="12,0" Style="{StaticResource Small}" VerticalAlignment="Center"/>
+   <Button DockPanel.Dock="Right" x:Name="Browse" Content="Launches + runes" Click="BrowseClick" Style="{StaticResource Small}" VerticalAlignment="Center"/>
    <StackPanel>
     <TextBlock Text="Pump.fun   /   Bridged ZEC" FontWeight="SemiBold" FontSize="19"/>
-    <TextBlock Text="GeckoTerminal sees your IP. Solana RPC sees your IP and requested mints." Style="{StaticResource Detail}" Margin="0,3,0,0"/>
+    <TextBlock Text="GeckoTerminal and Solana RPC see your IP. RPC sees mints." Style="{StaticResource Detail}" Margin="0,3,0,0"/>
    </StackPanel>
   </DockPanel>
-  <Grid Grid.Row="1">
+  <Grid x:Name="ContentGrid" Grid.Row="1">
    <Grid.ColumnDefinitions><ColumnDefinition Width="1.14*"/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
    <Grid>
     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="14"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -140,5 +141,6 @@
     </Grid>
    </local:Plate>
   </Grid>
+  <ContentControl x:Name="DirectorySlot" Grid.RowSpan="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="Collapsed"/>
  </Grid>
 </UserControl>
