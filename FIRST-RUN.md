@@ -43,6 +43,8 @@ For a receipt, choose **Read locally** to request its memo from your node or **P
 
 Only the seed backup is encrypted. Viewing keys, amounts, addresses, history and signed transactions are sensitive and readable in the network folder under `%LOCALAPPDATA%\ZecClient`. Protect the Windows profile and disk. Clipboard history may retain copied addresses. Reusing a receiving address can link payments. A light client trusts the selected indexer for its view of the chain.
 
+Keep profiles on a local disk. On the Windows system drive, SQLite uses a write-ahead log for wallet sync. Leave the `-wal` and `-shm` files beside the database. A recent scan can still be in the log. Use **Save backup** and **Restore** to move a wallet.
+
 ## Open the terminal
 
 Open **Terminal** from the sidebar. It starts offline. Every provider sees your IP when you request data. On Network, Markets, Portfolio, Venues and Curves, **Update every minute** polls the last successfully loaded source while the page is open. **Stop updates** ends polling. Changing pages or a failed automatic refresh also stops it.

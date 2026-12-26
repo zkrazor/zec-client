@@ -25,6 +25,45 @@ const CHECKPOINT: &str = "checkpoint mismatch";
 const FORK: &str = "source disagrees with saved chain";
 const FILE: &str = "view.sqlite3";
 
+#[cfg(windows)]
+fn on_system_drive(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    fn drive(path: &Path) -> Option<u8> {
+        let resolved = path.canonicalize().ok()?;
+        match resolved.components().next()? {
+            Component::Prefix(p) => match p.kind() {
+                Prefix::Disk(d) | Prefix::VerbatimDisk(d) => Some(d.to_ascii_uppercase()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    let system = std::env::var_os("SystemRoot").and_then(|p| drive(Path::new(&p)));
+    system.is_some() && system == drive(path)
+}
+
+fn wallet_db(conn: Connection, network: Network) -> Result<Db> {
+    // WAL needs local shared memory. Leave UNC, redirected and unknown volumes
+    // in their existing mode. Flush every commit, including checkpoint changes.
+    #[cfg(windows)]
+    if conn.path().is_some_and(|p| on_system_drive(Path::new(p))) {
+        let mode: String = conn
+            .query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))
+            .map_err(|_| DB)?;
+        if mode == "wal" {
+            conn.pragma_update(None, "synchronous", "FULL")
+                .map_err(|_| DB)?;
+        }
+    }
+    rusqlite::vtab::array::load_module(&conn).map_err(|_| DB)?;
+    Ok(WalletDb::from_connection(
+        conn,
+        network,
+        SystemClock,
+        rand::rng(),
+    ))
+}
+
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -72,8 +111,7 @@ impl Ledger {
         if path.exists() {
             return Err("profile already exists");
         }
-        let mut db =
-            WalletDb::for_path(&path, network, SystemClock, rand::rng()).map_err(|_| DB)?;
+        let mut db = wallet_db(Connection::open(&path).map_err(|_| DB)?, network)?;
         init_wallet_db(&mut db, None).map_err(|_| "cannot initialize wallet")?;
         let (id, _) = db
             .create_account(crate::source::chain(network), seed, &birthday, None)
@@ -107,8 +145,7 @@ impl Ledger {
         if network_for(&checkpoint)? != network {
             return Err("wrong wallet network");
         }
-        rusqlite::vtab::array::load_module(&conn).map_err(|_| DB)?;
-        let db = WalletDb::from_connection(conn, network, SystemClock, rand::rng());
+        let db = wallet_db(conn, network)?;
         let ledger = Self {
             db,
             network,

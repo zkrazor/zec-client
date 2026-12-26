@@ -94,6 +94,63 @@ fn real_blocks_survive_restart_and_repair() {
     assert_eq!(ledger.snapshot().unwrap().address, address);
 }
 
+// Exercise a profile created before write-ahead logging was enabled.
+#[cfg(windows)]
+#[test]
+fn rollback_profile_reopens_and_survives_a_concurrent_reader() {
+    use rusqlite::Connection;
+    let folder = tempfile::tempdir().unwrap();
+    let (before, batch, end) = common::fixture();
+    let tip = end.height as u32;
+    let seed = SecretVec::new(vec![17; 32]);
+    let mut ledger = Ledger::initialize(folder.path(), &seed, &before).unwrap();
+    let original = ledger.snapshot().unwrap().address;
+    drop(ledger);
+    let file = folder.path().join("view.sqlite3");
+    let conn = Connection::open(&file).unwrap();
+    let mode: String = conn
+        .query_row("PRAGMA journal_mode=DELETE", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(mode, "delete");
+    drop(conn);
+
+    let mut ledger = Ledger::open(folder.path()).unwrap();
+    assert_eq!(ledger.snapshot().unwrap().address, original);
+    let reader = Connection::open(&file).unwrap();
+    let mode: String = reader
+        .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+        .unwrap();
+    let windows = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+    let real = folder.path().canonicalize().unwrap();
+    let system = windows.canonicalize().unwrap();
+    if real.components().next() == system.components().next() {
+        assert_eq!(mode, "wal");
+    }
+    let saved_height = || {
+        reader
+            .query_row("SELECT MAX(height) FROM ext_sync", [], |r| {
+                r.get::<_, u64>(0)
+            })
+            .unwrap()
+    };
+    if mode == "wal" {
+        reader.execute_batch("BEGIN").unwrap();
+        assert_eq!(saved_height(), before.height);
+    }
+    ledger.apply(&batch, end, tip, "offline", None).unwrap();
+    if mode == "wal" {
+        assert_eq!(saved_height(), before.height);
+        reader.execute_batch("COMMIT").unwrap();
+    }
+    assert_eq!(saved_height(), u64::from(tip));
+    drop(reader);
+    drop(ledger);
+    let data = Ledger::open(folder.path()).unwrap().snapshot().unwrap();
+    assert_eq!(data.address, original);
+    assert_eq!(data.scanned, Some(tip));
+    assert_eq!(data.last_source, "offline");
+}
+
 #[test]
 fn malformed_chain_data_is_rejected() {
     let (before, mut blocks, after) = common::fixture();
