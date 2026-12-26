@@ -64,7 +64,7 @@ public partial class TrackingPane
         if (value == null) return "Choose a deposit first.";
         AllowStatus.IsChecked = false;
         try { await Task.Run(() => history.Change(value, remove, token), token); }
-        catch (HistoryFullException) { return "History is full. Forget a receipt before saving another."; }
+        catch (LocalListFullException) { return "History is full. Forget a receipt before saving another."; }
         token.ThrowIfCancellationRequested();
         if (remove)
         {

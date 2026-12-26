@@ -80,7 +80,7 @@ public partial class Terminal
                 vault.Change(first, false, CancellationToken.None);
                 throw new InvalidOperationException("accepted a 25th receipt");
             }
-            catch (HistoryFullException) { }
+            catch (LocalListFullException) { }
             check(File.ReadAllBytes(file).SequenceEqual(full), "history full retained every entry");
             var oldest = vault.Read().Last();
             vault.Change(oldest, false, CancellationToken.None);

@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Text.Json;
 using System.Threading;
 
 namespace ZecClient;
@@ -41,58 +39,27 @@ sealed record SavedSwap(string Address, string Memo, string Origin, string Desti
     }
 }
 
-sealed class HistoryFullException : Exception { }
-
 sealed class SwapHistory(string root)
 {
-    const int Limit = 24;
-    const int MaxBytes = 512 * 1024;
-    static readonly byte[] Purpose = "ZecClient/SwapHistory/1"u8.ToArray();
-    static readonly JsonSerializerOptions Options = new()
-    {
-        MaxDepth = 8, AllowDuplicateProperties = false,
-        RespectRequiredConstructorParameters = true, RespectNullableAnnotations = true
-    };
+    readonly ProtectedList<SavedSwap> receipts = new(root, "swaps.dat", "ZecClient/SwapHistory/1"u8.ToArray(), 24, Validate);
+    internal static string Root => Path.Combine(LocalFolders.Mainnet, "Receipts");
 
-    readonly string file = Path.Combine(root, "swaps.dat");
-    internal static string Root => Path.Combine(
-        Environment.GetEnvironmentVariable("ZEC_MAINNET_HOME") ??
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ZecClient", "Mainnet"),
-        "Receipts");
-
-    internal List<SavedSwap> Read()
+    static void Validate(List<SavedSwap> rows)
     {
-        if (!Path.IsPathFullyQualified(root)) throw new InvalidDataException();
-        if (!File.Exists(file)) return [];
-        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        if (stream.Length is <= 0 or > MaxBytes) throw new InvalidDataException();
-        var cipher = new byte[stream.Length];
-        stream.ReadExactly(cipher);
-        var bytes = ProtectedData.Unprotect(cipher, Purpose, DataProtectionScope.CurrentUser);
-        try
+        var ids = new HashSet<(string, string)>();
+        var now = DateTimeOffset.UtcNow;
+        foreach (var row in rows)
         {
-            var rows = JsonSerializer.Deserialize<List<SavedSwap>>(bytes, Options);
-            if (rows is not { Count: > 0 and <= Limit }) throw new InvalidDataException();
-            var ids = new HashSet<(string, string)>();
-            foreach (var row in rows)
-            {
-                if (row == null || !ids.Add((row.Address, row.Memo))) throw new InvalidDataException();
-                row.Validate(DateTimeOffset.UtcNow);
-            }
-            return rows;
+            if (!ids.Add((row.Address, row.Memo))) throw new InvalidDataException();
+            row.Validate(now);
         }
-        finally { CryptographicOperations.ZeroMemory(bytes); }
     }
 
-    internal void Change(SavedSwap row, bool remove, CancellationToken token)
+    internal List<SavedSwap> Read() => receipts.Read();
+
+    internal void Change(SavedSwap row, bool remove, CancellationToken token) => receipts.Change(token, rows =>
     {
         row.Validate(DateTimeOffset.UtcNow);
-        if (!Path.IsPathFullyQualified(root)) throw new InvalidDataException();
-        token.ThrowIfCancellationRequested();
-        Directory.CreateDirectory(root);
-        using var lease = new FileStream(file + ".lock", FileMode.OpenOrCreate, FileAccess.Write,
-            FileShare.None, 1, FileOptions.DeleteOnClose);
-        var rows = Read();
         var index = rows.FindIndex(row.SameDeposit);
         if (index >= 0)
         {
@@ -104,30 +71,6 @@ sealed class SwapHistory(string root)
             rows.RemoveAt(index);
         }
         if (remove && index < 0) throw new InvalidDataException();
-        if (!remove)
-        {
-            if (rows.Count == Limit) throw new HistoryFullException();
-            rows.Insert(0, row);
-        }
-        token.ThrowIfCancellationRequested();
-        if (rows.Count == 0) { File.Delete(file); return; }
-
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(rows, Options);
-        byte[] cipher;
-        try { cipher = ProtectedData.Protect(bytes, Purpose, DataProtectionScope.CurrentUser); }
-        finally { CryptographicOperations.ZeroMemory(bytes); }
-        if (cipher.Length > MaxBytes) throw new InvalidDataException();
-        var next = file + "." + Guid.NewGuid().ToString("N");
-        try
-        {
-            using (var stream = new FileStream(next, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(cipher);
-                stream.Flush(true);
-            }
-            token.ThrowIfCancellationRequested();
-            File.Move(next, file, true);
-        }
-        finally { File.Delete(next); }
-    }
+        if (!remove) rows.Insert(0, row);
+    });
 }
