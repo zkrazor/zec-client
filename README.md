@@ -51,12 +51,13 @@ The build fetches both locked Rust dependency sets and assembles the desktop, ch
 
 ## Explore the terminal
 
-Choose **Terminal** in the wallet or run `.\target\ZecClient\ZecClient.exe --terminal` from the repository root. The terminal opens offline without loading a wallet. Load a snapshot on demand. On Network, Markets, Venues and Curves, you can also enable one-minute updates for the current data source. On Venues this refreshes only the selected pool's chart and trades.
+Choose **Terminal** in the wallet or run `.\target\ZecClient\ZecClient.exe --terminal` from the repository root. The terminal opens offline without loading a wallet. Load a snapshot on demand. On Network, Markets, Portfolio, Venues and Curves, you can also enable one-minute updates for the current data source. On Venues this refreshes only the selected pool's chart and trades.
 
 | View | What you can do | Source |
 | --- | --- | --- |
 | Network | Inspect a mainnet block, compare pool balances and check the shielded share of supply | Local Zebra RPC or one-time ZecBlock access |
 | Markets | Chart ZEC/USD, compare the price with its 24-hour range and convert an amount locally | Coinbase Exchange |
+| [Portfolio](TERMINAL.md#portfolio) | Reveal the last local ZEC scan or check SOL, bridged ZEC, USDC and other tokens at a public address. | Local wallet or Solana RPC |
 | Venues | Check bridged ZEC supply, pool charts, recent trades and perpetual funding. Compare Solana swap estimates. | Solana RPC, GeckoTerminal, Hyperliquid and Jupiter |
 | [Curves](TERMINAL.md#curves) | Find Pump.fun tokens priced in bridged ZEC. Inspect reserves and estimate price impact before fees. | GeckoTerminal and Solana RPC |
 | Swap / Bridge | Preview prices, review signed external deposit instructions and track a deposit | NEAR Intents 1Click |

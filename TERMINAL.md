@@ -11,6 +11,7 @@ Home, Wallet, Terminal, NFTs, Lab and Testnet share one Windows application. Che
 | Look up a block | Last named data source | Height, used for getblock or a public block request |
 | Market interval | Coinbase Exchange | ZEC-USD stats and selected candle interval |
 | ZEC perpetual | [Hyperliquid](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals) | Public perpetual market contexts, no account ID |
+| Public portfolio | Solana [account info](https://solana.com/docs/rpc/http/getaccountinfo) and [token accounts](https://solana.com/docs/rpc/http/gettokenaccountsbyowner) | A Solana wallet address, two token program IDs and the connection IP. No Zcash wallet information. |
 | Solana pools | [GeckoTerminal](https://www.geckoterminal.com/dex-api) | Bridged ZEC mint and requested results page |
 | Pool detail | GeckoTerminal | Selected pool address for hourly candles and trades |
 | Bridged supply or token precision | [Solana mainnet RPC](https://solana.com/docs/rpc/http/gettokensupply) | Public mint and finalized commitment |
@@ -26,7 +27,7 @@ Home, Wallet, Terminal, NFTs, Lab and Testnet share one Windows application. Che
 | Read an incoming memo | Selected lightwalletd server | One transaction ID and the connection IP |
 | Address or invoice | Local process only | No remote data |
 
-Network, Markets, Curves and the selected pool under Venues can refresh once a minute after an explicit request. For a pool, only its prices and trades refresh. Switching pools or opening a Jupiter quote stops that watch. Changing views, stopping updates or a failed refresh ends polling. Requests are bounded and cancellable. The terminal's HTTP data client bypasses proxies and follows no redirects. Embedded sign-in uses WebView2 networking and the merchant's own page resources. Successful snapshots stay in the process until refreshed or closed. Snapshots are not consensus verification or wallet synchronization. A server can report inaccurate data. Loopback authentication is for a trusted local service only. Never expose that RPC port publicly.
+Network, Markets, Portfolio, Curves and the selected pool under Venues can refresh once a minute after an explicit request. For a pool, only its prices and trades refresh. Switching pools or opening a Jupiter quote stops that watch. Changing views, stopping updates or a failed refresh ends polling. Requests are bounded and cancellable. The terminal's HTTP data client bypasses proxies and follows no redirects. Embedded sign-in uses WebView2 networking and the merchant's own page resources. Successful snapshots stay in the process until refreshed or closed. Snapshots are not consensus verification or wallet synchronization. A server can report inaccurate data. Loopback authentication is for a trusted local service only. Never expose that RPC port publicly.
 
 ## Collectibles
 
@@ -48,6 +49,16 @@ Checkout uses a fresh InPrivate profile. Close checkout to end the session. Norm
 ## Payment requests
 
 After checking the unified address locally, the terminal shows ZEC for mainnet, TAZ for testnet or synthetic ZEC for regtest. The ZIP 321 link and QR code use the same decimal amount without a currency symbol. Check the network and amount before sharing. Editing the address or amount clears the request and its unit.
+
+## Portfolio
+
+**Show balance** displays the last scan and available amount from the unlocked mainnet wallet. Sync in Wallet to update it. Public lookups do not require an open wallet. Native ZEC and bridged ZEC have separate balances.
+
+**Load balances** validates a public Solana address locally, then requests the native SOL account and the token accounts owned under both SPL Token and Token-2022. The panel groups by mint, preserves raw units and flags frozen balances. It always lists bridged ZEC, native SOL and USDC for a wallet that exists. Other tokens appear only with a nonzero balance. A balance does not imply that an asset is transferable or has market value.
+
+The three finalized reads can land on different slots. The timestamp shows retrieval time. Hover for the slot range. The panel rejects a spread over 16 slots, an older response for the same source, duplicate accounts or inconsistent precision. It limits the lookup to 1,024 token accounts and 1 MiB per response.
+
+**Find pools** filters the current Venues page by mint. **Inspect curve** fills the mint in Curves for a six-decimal candidate. Both actions leave the portfolio and clear the wallet address. Only the chosen mint carries over. Editing an address stops automatic updates and discards previous Solana balances. **Clear**, locking the wallet or leaving Portfolio also hides the local reading.
 
 ## Venues
 

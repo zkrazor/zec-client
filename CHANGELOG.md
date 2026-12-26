@@ -7,6 +7,7 @@
 - Display shielded supply and the 24-hour price range alongside the charts. Keep the selected pool in view when navigating the list.
 - Let users opt in to minute updates for network, price and pool data. Mark price levels, measure moves and filter Solana pools locally.
 - Read finalized ZEC supply on Solana and request a Jupiter estimate for the selected pool's token without connecting a wallet.
+- View native ZEC from an unlocked wallet alongside public Solana balances. Keep wallet addresses in memory and stop updates on exit.
 - Inspect Pump.fun curves priced in bridged ZEC by mint or pool, with local price impact estimates and optional minute updates.
 - Review signed 1Click deposit instructions for SOL, USDC and bridged ZEC on Solana against native ZEC. Require a transparent Zcash wallet and a separate external transfer.
 - Browse zkSNARKs with on-demand thumbnails, local search and a text-only option.
