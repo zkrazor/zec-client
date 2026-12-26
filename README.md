@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="desktop/Assets/Ghost.png" width="80" height="80" alt="ZEC Client ghost">
+  <img src="docs/ghost.svg" width="80" height="80" alt="ZEC Client ghost">
 </p>
 <h1 align="center">ZEC Client</h1>
 <p align="center">
