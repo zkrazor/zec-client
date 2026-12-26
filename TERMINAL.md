@@ -64,9 +64,17 @@ After checking the unified address locally, the terminal shows ZEC for mainnet, 
 
 **Show balance** displays the last scan and available amount from the unlocked mainnet wallet. Sync in Wallet to update it. Public lookups do not require an open wallet. Native ZEC and bridged ZEC have separate balances.
 
+**Save** stores a name and a public Solana address on this PC. You can save up to 24 addresses before or after a lookup. Choose **Accounts** to rename or remove an entry. **Use address** fills the address field. Browsing the list stops automatic updates and sends no requests.
+
+Windows protects the list in `Portfolio/accounts.dat` under the mainnet data directory with the current user's credentials. Anyone using that Windows session can open the list even with the Zcash wallet locked. The list is separate from wallet recovery and contains no balance history.
+
 **Load balances** validates a public Solana address locally, then requests the native SOL account and the token accounts owned under both SPL Token and Token-2022. The panel groups by mint, preserves raw units and flags frozen balances. It always lists bridged ZEC, native SOL and USDC for a wallet that exists. Other tokens appear only with a nonzero balance. A balance does not imply that an asset is transferable or has market value.
 
 The three finalized reads can land on different slots. The timestamp shows retrieval time. Hover for the slot range. The panel rejects a spread over 16 slots, an older response for the same source, duplicate accounts or inconsistent precision. It limits the lookup to 1,024 token accounts and 1 MiB per response.
+
+**Changes** compares each refresh with the first successful reading for this address. The signed amount is the net difference by mint, including frozen units. Select a row for the current total and any change to the frozen amount. If only the frozen amount moved, the row is labeled **Frozen amount**. A missing token with a prior balance appears as **Now zero**. These readings cannot identify trades, cost basis or profit.
+
+**Start here** uses the latest reading as the new starting point without another request. Comparisons stay in memory. Clearing or changing the address, locking or leaving Portfolio discards them. **Clear** leaves saved accounts intact.
 
 **Find pools** filters the current Venues page by mint. **Inspect curve** fills the mint in Curves for a six-decimal candidate. Both actions leave the portfolio and clear the wallet address. Only the chosen mint carries over. Editing an address stops automatic updates and discards previous Solana balances. **Clear**, locking the wallet or leaving Portfolio also hides the local reading.
 

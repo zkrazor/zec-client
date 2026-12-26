@@ -57,7 +57,7 @@ Choose **Terminal** in the wallet or run `.\target\ZecClient\ZecClient.exe --ter
 | --- | --- | --- |
 | Network | Inspect a mainnet block, compare pool balances and check the shielded share of supply | Local Zebra RPC or one-time ZecBlock access |
 | Markets | Chart ZEC/USD, compare the price with its 24-hour range and convert an amount locally | Coinbase Exchange |
-| [Portfolio](TERMINAL.md#portfolio) | Reveal the last local ZEC scan or check SOL, bridged ZEC, USDC and other tokens at a public address. | Local wallet or Solana RPC |
+| [Portfolio](TERMINAL.md#portfolio) | View the last ZEC scan, save public Solana addresses and compare SOL and token balances across refreshes. | Local wallet or Solana RPC |
 | Venues | Check bridged ZEC supply, pool charts, recent trades and perpetual funding. Compare Solana swap estimates. | Solana RPC, GeckoTerminal, Hyperliquid and Jupiter |
 | [Curves](TERMINAL.md#curves) | Find Pump.fun tokens priced in bridged ZEC. Inspect reserves and estimate price impact before fees. | GeckoTerminal and Solana RPC |
 | [Swap / Bridge](TERMINAL.md#check-a-deposit) | Preview rates, review signed deposit terms and check reported transfers and refunds. Save receipts locally if needed. | NEAR Intents 1Click |

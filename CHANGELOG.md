@@ -2,6 +2,7 @@
 
 ## 0.1.0-beta.9 (candidate)
 
+- Save named Solana addresses on this PC and compare balances across refreshes. Show changes in frozen amounts separately.
 - Track reported swap amounts, refunds and transaction IDs. Save selected receipts under the current Windows account and reopen them offline.
 - Use SQLite write-ahead logging with full commit synchronization for local wallets on the Windows system drive.
 - Bring Home, Wallet, Terminal, NFTs, Lab and Testnet together in one window. Keep Zilk Road checkout inside the same workspace.
