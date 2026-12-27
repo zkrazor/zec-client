@@ -18,10 +18,8 @@ internal static class Program
             if (args is ["--checkout-test"] && Environment.GetEnvironmentVariable("ZEC_DESKTOP_TEST") == "1")
                 return CheckoutTests.Run();
             if (args.Length != 5 || args[0] != "--host" || !nint.TryParse(args[1], out nint parent) ||
-                parent == 0 || !Console.IsInputRedirected || !Console.IsOutputRedirected) return 2;
+                parent == 0 || !IsWindow(parent) || !Console.IsInputRedirected || !Console.IsOutputRedirected) return 2;
             var listing = Listing.Parse(args[2..]);
-            using var instance = new Mutex(true, @"Local\ZecClient.Checkout", out bool first);
-            if (!first) return 2;
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             using var surface = new HwndSource(new HwndSourceParameters("ZEC Client Checkout") {
                 ParentWindow = parent, WindowStyle = 0x56000000, Width = 1, Height = 1
@@ -29,14 +27,16 @@ internal static class Program
             var view = new CheckoutWindow(listing);
             surface.SizeToContent = SizeToContent.Manual;
             surface.RootVisual = view;
-            view.PreviewKeyDown += (_, e) =>
+            void HandleLockShortcut(object _, KeyEventArgs e)
             {
-                if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.Control)
+                if (!e.Handled && e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.Control)
                 {
                     e.Handled = true;
                     Console.WriteLine("lock");
                 }
-            };
+            }
+            view.PreviewKeyDown += HandleLockShortcut;
+            view.KeyDown += HandleLockShortcut;
             app.Startup += async (_, _) =>
             {
                 try
@@ -59,6 +59,8 @@ internal static class Program
 
     [StructLayout(LayoutKind.Sequential)]
     struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")]
+    static extern bool IsWindow(nint window);
     [DllImport("user32.dll")]
     static extern bool GetClientRect(nint window, out Rect rect);
     [DllImport("user32.dll")]

@@ -1,8 +1,12 @@
+using Microsoft.Win32.SafeHandles;
 using System;
+using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -13,6 +17,28 @@ namespace ZecClient;
 // Only the native child surface is embedded. The web session never runs in the wallet process.
 internal sealed class CheckoutPane : Grid, IDisposable
 {
+    const int MaxLineBytes = 2056;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct JobLimits
+    {
+        public long ProcessTime, JobTime;
+        public uint Flags;
+        public nuint MinSet, MaxSet;
+        public uint Processes;
+        public nuint Affinity;
+        public uint Priority, Scheduling;
+        public ulong Reads, Writes, Other, BytesRead, BytesWritten, BytesOther;
+        public nuint ProcessMemory, JobMemory, PeakProcess, PeakJob;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern SafeFileHandle CreateJobObjectW(nint attributes, string? name);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetInformationJobObject(SafeFileHandle job, int kind, ref JobLimits limits, int size);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool AssignProcessToJobObject(SafeFileHandle job, nint process);
+
     sealed class Slot : HwndHost
     {
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -29,7 +55,12 @@ internal sealed class CheckoutPane : Grid, IDisposable
     readonly Suite suite;
     readonly TextBlock state = new() { Text = "Opening checkout…" };
     readonly Collectible item;
+    readonly CancellationTokenSource stop = new();
+    readonly object sendGate = new();
+    readonly Queue<string> outbound = new();
+    bool pumping;
     Process? child;
+    SafeFileHandle? job;
     bool closed;
     internal readonly TaskCompletionSource<bool> Ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -55,8 +86,85 @@ internal sealed class CheckoutPane : Grid, IDisposable
 
     void Send(string line)
     {
-        try { child?.StandardInput.WriteLine(line); }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException) { Failed(); }
+        Process? target;
+        bool startPump = false;
+        lock (sendGate)
+        {
+            if (closed || child == null) return;
+            target = child;
+            if (line == "resize" && outbound.Count > 0 && outbound.Peek() == "resize") return;
+            if (outbound.Count >= 32) return;
+            outbound.Enqueue(line);
+            if (!pumping)
+            {
+                pumping = true;
+                startPump = true;
+            }
+        }
+        if (startPump) _ = Task.Run(() => PumpOutbound(target));
+    }
+
+    void PumpOutbound(Process target)
+    {
+        while (true)
+        {
+            string next;
+            lock (sendGate)
+            {
+                if (closed || outbound.Count == 0 || !ReferenceEquals(child, target))
+                {
+                    pumping = false;
+                    return;
+                }
+                next = outbound.Dequeue();
+            }
+            try
+            {
+                target.StandardInput.WriteLine(next);
+                target.StandardInput.Flush();
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or ObjectDisposedException)
+            {
+                lock (sendGate) { pumping = false; outbound.Clear(); }
+                _ = Dispatcher.InvokeAsync(() => { if (!closed) Failed(); });
+                return;
+            }
+        }
+    }
+
+    static SafeFileHandle? CreateKillOnCloseJob(Process proc)
+    {
+        var handle = CreateJobObjectW(0, null);
+        if (handle.IsInvalid) { handle.Dispose(); return null; }
+        var limits = new JobLimits { Flags = 0x2000 }; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if (!SetInformationJobObject(handle, 9, ref limits, Marshal.SizeOf<JobLimits>()) ||
+            !AssignProcessToJobObject(handle, proc.Handle))
+        {
+            handle.Dispose();
+            return null;
+        }
+        return handle;
+    }
+
+    static async Task<string?> ReadLineBoundedAsync(Stream stream, int maxBytes, CancellationToken token)
+    {
+        var buf = new byte[maxBytes + 2];
+        var one = new byte[1];
+        int count = 0;
+        while (true)
+        {
+            int n = await stream.ReadAsync(one.AsMemory(0, 1), token);
+            if (n == 0) return count == 0 ? null : Encoding.UTF8.GetString(buf, 0, count);
+            byte b = one[0];
+            if (b == (byte)'\n')
+            {
+                if (count > 0 && buf[count - 1] == (byte)'\r') count--;
+                if (count > maxBytes) throw new InvalidDataException("Checkout line exceeded limit.");
+                return Encoding.UTF8.GetString(buf, 0, count);
+            }
+            if (count >= maxBytes + 1) throw new InvalidDataException("Checkout line exceeded limit.");
+            buf[count++] = b;
+        }
     }
 
     void Failed()
@@ -75,9 +183,20 @@ internal sealed class CheckoutPane : Grid, IDisposable
                 UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true
             };
             start.Arguments = FormattableString.Invariant($"--host {slot.Handle} {item.Id} {item.Listing} {item.Ask}");
-            child = Process.Start(start) ?? throw new IOException();
-            var input = child.StandardOutput;
-            while (!closed && await input.ReadLineAsync() is string message)
+            var started = Process.Start(start) ?? throw new IOException();
+            var startedJob = CreateKillOnCloseJob(started);
+            lock (sendGate)
+            {
+                if (closed)
+                {
+                    _ = Task.Run(() => TerminateChild(started, startedJob));
+                    return;
+                }
+                child = started;
+                job = startedJob;
+            }
+            var input = started.StandardOutput.BaseStream;
+            while (!closed && await ReadLineBoundedAsync(input, MaxLineBytes, stop.Token) is string message)
             {
                 if (closed) break;
                 if (message == "ready")
@@ -101,7 +220,34 @@ internal sealed class CheckoutPane : Grid, IDisposable
             }
         }
         catch (Exception) { }
-        finally { if (!closed) Failed(); }
+        finally
+        {
+            if (!closed)
+            {
+                Process? proc;
+                SafeFileHandle? procJob;
+                lock (sendGate) { proc = child; child = null; procJob = job; job = null; outbound.Clear(); }
+                if (proc != null || procJob != null) _ = Task.Run(() => TerminateChild(proc, procJob));
+                Failed();
+            }
+        }
+    }
+
+    static void TerminateChild(Process? proc, SafeFileHandle? procJob)
+    {
+        if (proc != null)
+        {
+            try { proc.StandardInput.Close(); }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or ObjectDisposedException) { }
+            try
+            {
+                if (!proc.HasExited && !proc.WaitForExit(800))
+                    proc.Kill(entireProcessTree: true);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException or ObjectDisposedException) { }
+            finally { proc.Dispose(); }
+        }
+        procJob?.Dispose();
     }
 
     internal bool Matches(InvoiceTerms terms) =>
@@ -109,11 +255,21 @@ internal sealed class CheckoutPane : Grid, IDisposable
 
     public void Dispose()
     {
-        if (closed) return;
-        closed = true;
+        Process? proc;
+        SafeFileHandle? procJob;
+        lock (sendGate)
+        {
+            if (closed) return;
+            closed = true;
+            outbound.Clear();
+            proc = child;
+            child = null;
+            procJob = job;
+            job = null;
+        }
+        stop.Cancel();
         Ready.TrySetResult(false);
-        try { child?.StandardInput.Close(); } catch (IOException) { }
         slot.Dispose();
-        child?.Dispose();
+        if (proc != null || procJob != null) _ = Task.Run(() => TerminateChild(proc, procJob));
     }
 }

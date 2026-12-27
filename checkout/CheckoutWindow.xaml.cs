@@ -126,13 +126,19 @@ public partial class CheckoutWindow : UserControl
         return result;
     }
 
+    void ShowAlreadyOwned()
+    {
+        Status.Text = "This account already owns the item. No order opened.";
+        Action.IsEnabled = true;
+    }
+
     async Task Identify()
     {
         Status.Text = "Checking the signed-in account and listing…";
         var account = await ReadBuyer();
         if (account.Owns)
         {
-            Status.Text = "This account already owns the item. No order opened.";
+            ShowAlreadyOwned();
             return;
         }
         listing.Check(await session!.Item(listing));

@@ -1,5 +1,7 @@
+using Microsoft.Web.WebView2.Core;
 using System;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Windows;
 
@@ -46,15 +48,50 @@ internal static class CheckoutTests
             raw with { listingId = 15 }, raw with { remainingZec = "0.01" }, raw with { status = "paid" },
             raw with { code = "test_2" }, raw with { priceZec = "0.020000001" },
             raw with { expiresAt = now.UtcDateTime }, raw with { depositAddress = buyer.Address + "q" },
-            raw with { priceZec = "0.021" }, raw with { buyerAddress = "other" }
+            raw with { priceZec = "0.021" }, raw with { buyerAddress = "other" },
+            new { id = 2, code = "test_1", listingId = 17, priceZec = "0.02",
+                remainingZec = "0.02", status = "awaiting_deposit", depositAddress = buyer.Address,
+                expiresAt = now.AddMinutes(20).UtcDateTime }
         })
         {
             try { Read(change, order); return 3; } catch (InvalidDataException) { }
         }
         Require(MarketSession.Allowed("https://zilkroad.com/account"));
         foreach (var invalid in new[] { "https://zilkroad.com/market", "https://example.org/account",
-            "http://zilkroad.com/account", "https://zilkroad.com.example.org/account", "file:///account" })
+            "http://zilkroad.com/account", "https://zilkroad.com.example.org/account", "file:///account",
+            "https://zilkroad.com/account/../account", "https://zilkroad.com/account\\" })
             Require(!MarketSession.Allowed(invalid));
+
+        // Resource filter hardening: percent-encoding, case, traversal, body validation, SSRF, and worker kinds.
+        byte[] expectedBody = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { listingId = 17L, buyerAddress = buyer.Address }));
+        byte[] tamperedBody = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { listingId = 17L, buyerAddress = "u1attacker" }));
+        const CoreWebView2WebResourceRequestSourceKinds doc = CoreWebView2WebResourceRequestSourceKinds.Document;
+        const CoreWebView2WebResourceRequestSourceKinds worker = CoreWebView2WebResourceRequestSourceKinds.SharedWorker;
+        Require(MarketSession.AllowRequest("https://zilkroad.com/api/market/orders/test_1", "GET", doc, null, default, out bool c1) && !c1);
+        Require(MarketSession.AllowRequest("https://zilkroad.com/api/market/orders", "POST", doc, expectedBody, expectedBody, out bool c2) && c2);
+        Require(MarketSession.AllowRequest("https://challenges.cloudflare.com/turnstile/v0/api.js", "GET", doc, null, default, out _));
+        Require(!MarketSession.AllowRequest("https://zilkroad.com/api/market/orders", "POST", doc, expectedBody, tamperedBody, out bool c3) && !c3);
+        Require(!MarketSession.AllowRequest("https://zilkroad.com/api/market/orders", "POST", doc, null, expectedBody, out _));
+        Require(!MarketSession.AllowRequest("https://zilkroad.com/api/market/orders", "POST", worker, expectedBody, expectedBody, out _));
+        Require(!MarketSession.AllowRequest("https://zilkroad.com/api/market/orders?x=1", "POST", doc, expectedBody, expectedBody, out _));
+        foreach (var (uri, method) in new[] {
+            ("https://zilkroad.com/api/%6darket/orders", "POST"),
+            ("https://zilkroad.com/API/MARKET/ORDERS", "POST"),
+            ("https://zilkroad.com/api/auth/../market/orders", "POST"),
+            ("https://zilkroad.com/api/%2e%2e/market/orders", "POST"),
+            ("https://zilkroad.com/api/market//orders", "DELETE"),
+            ("https://zilkroad.com/api/market/orders/1", "PUT"),
+            ("https://sub.zilkroad.com/api/market/orders", "GET"),
+            ("http://zilkroad.com/account", "GET"),
+            ("https://127.0.0.1/api/me", "GET"),
+            ("https://[::1]/api/me", "GET"),
+            ("https://localhost/api/me", "GET"),
+            ("https://169.254.169.254/latest", "GET"),
+            ("https://zilkroad.com:8443/api/me", "GET"),
+            ("https://user@zilkroad.com/api/me", "GET")
+        })
+            Require(!MarketSession.AllowRequest(uri, method, doc, null, default, out _));
+
         Require(!order.Invoice.Fresh(now.AddMinutes(19)));
         CheckoutWindow.TestNavigation(listing, buyer, order);
         return 0;
@@ -69,6 +106,9 @@ public partial class CheckoutWindow
         var window = new CheckoutWindow(listing) { buyer = buyer };
         try
         {
+            window.Action.IsEnabled = false;
+            window.ShowAlreadyOwned();
+            if (!window.Action.IsEnabled) throw new InvalidOperationException();
             var refused = window.pending = new();
             window.Reply(false);
             if (window.pending != null || !refused.Task.IsCompletedSuccessfully || refused.Task.Result)

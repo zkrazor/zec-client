@@ -61,7 +61,7 @@ internal sealed record Listing(int Item, long Id, long Amount)
     {
         if (value.GetProperty("listingId").GetInt64() != Id || AmountOf(value, "priceZec") != Amount ||
             value.TryGetProperty("snarkId", out var item) && item.GetInt32() != Item ||
-            value.TryGetProperty("buyerAddress", out var dest) && dest.GetString() != buyer.Address ||
+            !value.TryGetProperty("buyerAddress", out var dest) || dest.GetString() != buyer.Address ||
             value.TryGetProperty("accountId", out _) && Key(value, "accountId") != buyer.Id ||
             prior != null && (Key(value, "code") != prior.Code || value.GetProperty("id").GetInt64() != prior.Id))
             throw new InvalidDataException();
