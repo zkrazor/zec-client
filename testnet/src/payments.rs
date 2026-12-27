@@ -178,3 +178,96 @@ fn mainnet_offline_payment() {
 fn testnet_offline_payment() {
     transfer(Network::TestNetwork);
 }
+
+#[test]
+fn cancel_unbroadcast_signed_payment_and_expire_lapsed_purchase() {
+    let net = Network::MainNetwork;
+    let (mut before, mut batch, mut end) = common::fixture();
+    before.network = chain(net).into();
+    end.network = chain(net).into();
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let seed = SecretVec::new(vec![43; 32]);
+    let other = SecretVec::new(vec![92; 32]);
+    let mut payer = Ledger::initialize(a.path(), &seed, &before).unwrap();
+    let mut payee = Ledger::initialize(b.path(), &other, &before).unwrap();
+    let addr = payer.snapshot().unwrap().address;
+    let recipient = payee.snapshot().unwrap().address;
+    blocks::fund(net, &addr, &mut batch, &mut end);
+    let tip = end.height as u32;
+    payer
+        .apply(&batch, end.clone(), tip, "local", None)
+        .unwrap();
+
+    // 1. Explicit cancellation works on an unbroadcast 'signed' payment and blocks future broadcast.
+    let plan = payer.plan(&recipient, 2_000_000).unwrap();
+    let review = plan.review().unwrap();
+    let bytes = plan.sign(&payer, &review, &seed).unwrap();
+    let mut out = Outbox::open(a.path(), net, &addr).unwrap();
+    out.save(&review, &bytes).unwrap();
+    assert!(out.available(&payer).is_err());
+    out.cancel(&payer, &review.txid).unwrap();
+    assert_eq!(out.latest(&payer).unwrap().unwrap().state, "expired");
+    assert!(out.available(&payer).is_ok());
+    assert!(out.reserve(&payer, net, tip, &review.txid, false).is_err());
+
+    // 2. An unbroadcast 'signed' purchase whose merchant deadline lapses automatically expires
+    // and stays permanently cancelled even if the clock moves back.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let mut plan2 = payer.plan(&recipient, 2_000_001).unwrap();
+    plan2.purchase = Some(crate::payment::Purchase {
+        item: 42,
+        listing: 7,
+        expires: now + 600,
+    });
+    let review2 = plan2.review().unwrap();
+    let bytes2 = plan2.sign(&payer, &review2, &seed).unwrap();
+    out.save(&review2, &bytes2).unwrap();
+    assert_eq!(out.latest(&payer).unwrap().unwrap().state, "signed");
+    drop(out);
+
+    // Move the stored purchase deadline inside the 90s cutoff directly in SQLite (simulating time passing).
+    let mut lapsed = review2.clone();
+    lapsed.purchase.as_mut().unwrap().expires = now + 30;
+    let lapsed_json = serde_json::to_string(&lapsed).unwrap();
+    let db_path = std::fs::read_dir(a.path())
+        .unwrap()
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .find(|p| {
+            p.extension().is_some_and(|e| e == "sqlite3")
+                && p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("outgoing-")
+        })
+        .unwrap();
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    conn.execute(
+        "UPDATE payments SET review=?1 WHERE txid=?2",
+        rusqlite::params![lapsed_json, review2.txid],
+    )
+    .unwrap();
+    drop(conn);
+
+    let out = Outbox::open(a.path(), net, &addr).unwrap();
+    assert_eq!(out.latest(&payer).unwrap().unwrap().state, "expired");
+    assert!(out.available(&payer).is_ok());
+    assert!(out.reserve(&payer, net, tip, &review2.txid, false).is_err());
+    drop(out);
+
+    // Even if the deadline appears valid again (backward clock jump), the durable cancellation holds.
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    conn.execute(
+        "UPDATE payments SET review=?1 WHERE txid=?2",
+        rusqlite::params![serde_json::to_string(&review2).unwrap(), review2.txid],
+    )
+    .unwrap();
+    drop(conn);
+    let out = Outbox::open(a.path(), net, &addr).unwrap();
+    assert_eq!(out.latest(&payer).unwrap().unwrap().state, "expired");
+    assert!(out.reserve(&payer, net, tip, &review2.txid, false).is_err());
+    assert!(out.cancel(&payer, &review2.txid).is_err());
+}

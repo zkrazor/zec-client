@@ -6,6 +6,7 @@ mod profile;
 mod recovery;
 pub mod source;
 pub use profile::{Approval, execute, execute_on};
+pub use recovery::ZeroizedString;
 #[cfg(test)]
 extern crate self as zec_testnet;
 #[cfg(test)]

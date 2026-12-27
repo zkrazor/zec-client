@@ -89,7 +89,9 @@ impl Ledger {
             .get_target_and_anchor_heights(policy.trusted())
             .map_err(|_| DB)?
             .ok_or("sync before review")?;
-        if height.checked_add(1) != Some(u32::from(target)) {
+        if self.reported_tip.is_some_and(|t| t > height)
+            || height.checked_add(1) != Some(u32::from(target))
+        {
             return Err("finish syncing before review");
         }
         let keys = self.db.get_unified_full_viewing_keys().map_err(|_| DB)?;

@@ -3,7 +3,7 @@ use crate::{
     payment::Review,
     source::{Result, Source, chain},
 };
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{fs::File, path::Path};
@@ -50,7 +50,8 @@ impl Outbox {
                 bytes BLOB NOT NULL, state TEXT NOT NULL CHECK (state IN ('signed','uncertain','submitted'))
             );
             CREATE INDEX IF NOT EXISTS payments_expiry ON payments(json_extract(review,'$.expiry'));
-            CREATE TABLE IF NOT EXISTS integrity (txid TEXT PRIMARY KEY, digest BLOB NOT NULL)
+            CREATE TABLE IF NOT EXISTS integrity (txid TEXT PRIMARY KEY, digest BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS cancelled (txid TEXT PRIMARY KEY)
             ").map_err(|_|IO)?;
         Ok(Self {
             db,
@@ -97,26 +98,63 @@ impl Outbox {
             .db
             .get_tx_height(txid)
             .map_err(|_| IO)?
-            .map(u32::from);
+            .map(u32::from)
+            .filter(|h| *h <= height);
         let state = if mined.is_some() {
             "mined"
         } else if height >= review.expiry {
             "expired"
         } else {
             match status.as_str() {
-                "signed" => "signed",
+                "signed" => {
+                    let is_cancelled = self
+                        .db
+                        .query_row("SELECT 1 FROM cancelled WHERE txid=?1", [&id], |_| Ok(()))
+                        .optional()
+                        .map_err(|_| IO)?
+                        .is_some();
+                    if is_cancelled {
+                        "expired"
+                    } else if review.purchase.is_some()
+                        && crate::payment::check_deadline(self.network, review.purchase).is_err()
+                    {
+                        self.db
+                            .execute("INSERT OR IGNORE INTO cancelled(txid) VALUES(?1)", [&id])
+                            .map_err(|_| IO)?;
+                        "expired"
+                    } else {
+                        "signed"
+                    }
+                }
                 "uncertain" => "uncertain",
                 "submitted" => "submitted",
                 _ => return Err(MISMATCH),
             }
         };
-        let confirmations = mined.filter(|h| *h <= height).map_or(0, |h| height - h + 1);
+        let confirmations = mined.map_or(0, |h| height - h + 1);
         Ok(Status {
             review,
             state,
             mined,
             confirmations,
         })
+    }
+
+    pub fn cancel(&self, ledger: &Ledger, requested: &str) -> Result<()> {
+        let last = self.latest(ledger)?.ok_or("no signed payment")?;
+        if requested != last.review.txid {
+            return Err("wrong payment ID");
+        }
+        if last.state != "signed" {
+            return Err("only an unbroadcast signed payment can be cancelled");
+        }
+        self.db
+            .execute(
+                "INSERT OR IGNORE INTO cancelled(txid) VALUES(?1)",
+                [requested],
+            )
+            .map_err(|_| IO)?;
+        Ok(())
     }
 
     pub fn available(&self, ledger: &Ledger) -> Result<()> {
@@ -189,15 +227,15 @@ impl Outbox {
         if tip != ledger.checked_height()? || tip + 1 < review.target || tip + 1 >= review.expiry {
             return Err("sync required or payment expired");
         }
-        let (bytes, digest): (Vec<u8>, [u8; 32]) = self
+        let (raw_review, bytes, digest): (String, Vec<u8>, [u8; 32]) = self
             .db
             .query_row(
-                "SELECT bytes,digest FROM payments JOIN integrity USING(txid) WHERE txid=?1",
+                "SELECT review,bytes,digest FROM payments JOIN integrity USING(txid) WHERE txid=?1",
                 [requested],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .map_err(|_| IO)?;
-        if checksum(&serde_json::to_string(review).map_err(|_| IO)?, &bytes) != digest {
+        if checksum(&raw_review, &bytes) != digest {
             return Err(MISMATCH);
         }
         crate::payment::check_deadline(self.network, review.purchase)?;
@@ -207,7 +245,7 @@ impl Outbox {
         if self
             .db
             .execute(
-                "UPDATE payments SET state='uncertain' WHERE txid=?1 AND state=?2",
+                "UPDATE payments SET state='uncertain' WHERE txid=?1 AND state=?2 AND NOT EXISTS (SELECT 1 FROM cancelled WHERE txid=?1)",
                 params![requested, last.state],
             )
             .map_err(|_| IO)?

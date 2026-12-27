@@ -196,3 +196,40 @@ fn reject_wrong_branch_and_chain() {
     info.consensus_branch_id = "00000000".into();
     assert!(check_tip(&info).is_err());
 }
+
+#[test]
+fn inflated_reported_tip_does_not_brick_wallet() {
+    let folder = tempfile::tempdir().unwrap();
+    let (before, batch, end) = common::fixture();
+    let scanned_tip = end.height as u32;
+    let inflated_tip = u32::MAX - 1;
+    let mut ledger =
+        Ledger::initialize(folder.path(), &SecretVec::new(vec![17; 32]), &before).unwrap();
+
+    // First sync advertises an inflated unverified tip while serving valid blocks up to scanned_tip.
+    ledger
+        .apply(&batch, end.clone(), inflated_tip, "dishonest", None)
+        .unwrap();
+    let mid = ledger.snapshot().unwrap();
+    assert_eq!(mid.scanned, Some(scanned_tip));
+    assert_eq!(mid.tip, Some(inflated_tip));
+    assert_eq!(mid.spendable, 0);
+    drop(ledger);
+
+    // Reopening preserves the incomplete state until an honest source is contacted,
+    // without locking db.chain_height() to the unverified height.
+    let mut reopened = Ledger::open(folder.path()).unwrap();
+    let after_open = reopened.snapshot().unwrap();
+    assert_eq!(after_open.scanned, Some(scanned_tip));
+    assert_eq!(after_open.tip, Some(inflated_tip));
+    assert_eq!(after_open.spendable, 0);
+
+    // Switching back to an honest server at scanned_tip succeeds and restores tip == scanned.
+    reopened
+        .apply(&batch, end, scanned_tip, "honest", Some(&before))
+        .unwrap();
+    let recovered = reopened.snapshot().unwrap();
+    assert_eq!(recovered.scanned, Some(scanned_tip));
+    assert_eq!(recovered.tip, Some(scanned_tip));
+    assert_eq!(recovered.last_source, "honest");
+}

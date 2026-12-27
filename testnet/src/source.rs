@@ -190,9 +190,9 @@ impl Source {
         let count = (end - start + 1) as usize;
         let mut blocks = Vec::with_capacity(count);
         let mut bytes = 0;
-        while let Some(block) = stream
-            .message()
+        while let Some(block) = tokio::time::timeout(Duration::from_secs(15), stream.message())
             .await
+            .map_err(|_| "block stream interrupted")?
             .map_err(|_| "block stream interrupted")?
         {
             bytes += block.encoded_len();

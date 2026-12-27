@@ -3,7 +3,11 @@ use age::secrecy::ExposeSecret as _;
 use age::{Decryptor, Encryptor, Identity, Recipient, scrypt, secrecy::SecretString};
 use prost::Message;
 use secrecy::{ExposeSecret, SecretVec};
-use std::io::{Read, Write};
+use serde::{Deserialize, Deserializer, de};
+use std::{
+    fmt,
+    io::{Read, Write},
+};
 use zcash_client_backend::proto::service::TreeState;
 use zeroize::Zeroizing;
 
@@ -18,14 +22,59 @@ const INVALID: &str = "cannot unlock testnet backup";
 pub const LIMIT: usize = 32 * 1024;
 const COST: u8 = 18;
 
-pub fn password(input: String) -> Result<SecretString> {
-    let pass = SecretString::from(input);
+pub struct ZeroizedString(Zeroizing<String>);
+
+impl ZeroizedString {
+    pub fn into_inner(self) -> Zeroizing<String> {
+        self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for ZeroizedString {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct Visitor;
+        impl de::Visitor<'_> for Visitor {
+            type Value = ZeroizedString;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a string")
+            }
+            fn visit_str<E: de::Error>(self, v: &str) -> std::result::Result<Self::Value, E> {
+                Ok(ZeroizedString(Zeroizing::new(v.to_owned())))
+            }
+            fn visit_string<E: de::Error>(self, v: String) -> std::result::Result<Self::Value, E> {
+                Ok(ZeroizedString(Zeroizing::new(v)))
+            }
+        }
+        deserializer.deserialize_string(Visitor)
+    }
+}
+
+pub fn password(mut input: Zeroizing<String>) -> Result<SecretString> {
+    let pass = SecretString::from(std::mem::take(&mut *input));
     if !(12..=256).contains(&pass.expose_secret().chars().count())
         || pass.expose_secret().trim().chars().count() < 12
     {
         return Err("use 12 to 256 characters for the backup passphrase");
     }
     Ok(pass)
+}
+
+pub fn needs_reseal(bytes: &[u8]) -> bool {
+    let Ok(header) = std::str::from_utf8(&bytes[..bytes.len().min(1024)]) else {
+        return true;
+    };
+    let mut lines = header.lines();
+    if lines.next() != Some("age-encryption.org/v1") {
+        return true;
+    }
+    let Some(stanza) = lines.next() else {
+        return true;
+    };
+    let parts: Vec<_> = stanza.split(' ').collect();
+    if parts.len() != 4 || parts[0] != "->" || parts[1] != "scrypt" {
+        return true;
+    }
+    !parts[3].parse::<u8>().is_ok_and(|wf| wf >= COST)
 }
 
 pub fn seal(seed: &SecretVec<u8>, tree: &TreeState, pass: SecretString) -> Result<Vec<u8>> {
@@ -80,4 +129,19 @@ fn decode(
         return Err(INVALID);
     }
     Ok((SecretVec::new(seed.to_vec()), tree))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn needs_reseal_detects_weak_scrypt_work_factor() {
+        let weak = b"age-encryption.org/v1\n-> scrypt AAAAAAAAAAAAAAAAAAAAAA 10\n---\n";
+        let strong = b"age-encryption.org/v1\n-> scrypt AAAAAAAAAAAAAAAAAAAAAA 18\n---\n";
+        let malformed = b"age-encryption.org/v1\n-> X25519 abc\n---\n";
+        assert!(needs_reseal(weak));
+        assert!(!needs_reseal(strong));
+        assert!(needs_reseal(malformed));
+    }
 }

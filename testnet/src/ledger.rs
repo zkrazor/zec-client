@@ -4,7 +4,7 @@ use crate::{
 };
 use prost::Message;
 use rand::rngs::ThreadRng;
-use rusqlite::{Connection, OpenFlags, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use secrecy::SecretVec;
 use serde::Serialize;
 use std::path::Path;
@@ -82,6 +82,7 @@ pub struct Ledger {
     pub(crate) network: Network,
     checkpoint: TreeState,
     last_source: String,
+    pub(crate) reported_tip: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -92,7 +93,7 @@ pub struct Activity {
     confirmations: u32,
 }
 
-fn checkpoint(conn: &Connection) -> Result<(TreeState, String)> {
+fn checkpoint(conn: &Connection) -> Result<(TreeState, String, Option<u32>)> {
     let (raw, source): (Vec<u8>, String) = conn
         .query_row(
             "SELECT tree, source FROM ext_sync ORDER BY height DESC LIMIT 1",
@@ -100,7 +101,27 @@ fn checkpoint(conn: &Connection) -> Result<(TreeState, String)> {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .map_err(|_| DB)?;
-    Ok((TreeState::decode(raw.as_slice()).map_err(|_| DB)?, source))
+    let has_tip: bool = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ext_tip'",
+            [],
+            |_| Ok(()),
+        )
+        .optional()
+        .map_err(|_| DB)?
+        .is_some();
+    let reported_tip = if has_tip {
+        conn.query_row("SELECT tip FROM ext_tip WHERE id = 1", [], |row| row.get(0))
+            .optional()
+            .map_err(|_| DB)?
+    } else {
+        None
+    };
+    Ok((
+        TreeState::decode(raw.as_slice()).map_err(|_| DB)?,
+        source,
+        reported_tip,
+    ))
 }
 
 impl Ledger {
@@ -122,6 +143,11 @@ impl Ledger {
         let conn = Connection::open(&path).map_err(|_| DB)?;
         conn.execute("CREATE TABLE ext_sync(height INTEGER PRIMARY KEY, tree BLOB NOT NULL, source TEXT NOT NULL)",[]).map_err(|_|DB)?;
         conn.execute(
+            "CREATE TABLE ext_tip(id INTEGER PRIMARY KEY CHECK (id = 1), tip INTEGER NOT NULL)",
+            [],
+        )
+        .map_err(|_| DB)?;
+        conn.execute(
             "INSERT INTO ext_sync VALUES(?1,?2,'')",
             params![origin.height, origin.encode_to_vec()],
         )
@@ -131,6 +157,7 @@ impl Ledger {
             network,
             checkpoint: origin.clone(),
             last_source: String::new(),
+            reported_tip: None,
         })
     }
 
@@ -141,16 +168,22 @@ impl Ledger {
         let path = folder.join(FILE);
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
             .map_err(|_| "profile unavailable")?;
-        let (checkpoint, last_source) = checkpoint(&conn)?;
+        let (checkpoint, last_source, reported_tip) = checkpoint(&conn)?;
         if network_for(&checkpoint)? != network {
             return Err("wrong wallet network");
         }
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS ext_tip(id INTEGER PRIMARY KEY CHECK (id = 1), tip INTEGER NOT NULL)",
+            [],
+        )
+        .map_err(|_| DB)?;
         let db = wallet_db(conn, network)?;
         let ledger = Self {
             db,
             network,
             checkpoint,
             last_source,
+            reported_tip,
         };
         ledger.checked_height()?;
         Ok(ledger)
@@ -208,7 +241,8 @@ impl Ledger {
             .get_wallet_summary(ConfirmationsPolicy::default())
             .map_err(|_| DB)?;
         let balance = summary.as_ref().and_then(|s| s.account_balances().get(id));
-        let tip = self.db.chain_height().map_err(|_| DB)?.map(u32::from);
+        let verified_tip = self.db.chain_height().map_err(|_| DB)?.map(u32::from);
+        let tip = self.reported_tip.or(verified_tip);
         // A reorg moves a received note back to pending in the SDK. Only show
         // net effects mined on the scanned branch of this single-account wallet.
         let (total, last_receive): (u64, Option<u32>) = self
@@ -336,7 +370,8 @@ impl Ledger {
                         db.truncate_to_chain_state(prior.clone())?;
                         ext.execute("DELETE FROM ext_sync WHERE height>?1", [u32::from(height)])?;
                     }
-                    db.update_chain_tip(tip.into())?;
+                    let scanned_end = u32::try_from(end.height)?;
+                    db.update_chain_tip(scanned_end.into())?;
                     let count = batch.0.len();
                     scan_cached_blocks(&self.network, batch, db, height + 1, &prior, count)?;
                     let meta = db.block_fully_scanned()?.ok_or(CHECKPOINT)?;
@@ -345,6 +380,10 @@ impl Ledger {
                     {
                         return Err(CHECKPOINT.into());
                     }
+                    ext.execute(
+                        "INSERT INTO ext_tip(id, tip) VALUES(1, ?1) ON CONFLICT(id) DO UPDATE SET tip = excluded.tip",
+                        [tip],
+                    )?;
                     ext.execute(
                         "INSERT INTO ext_sync VALUES(?1,?2,?3)",
                         params![end.height, end.encode_to_vec(), source],
@@ -359,6 +398,7 @@ impl Ledger {
             .map_err(|_| "scan failed, saved state unchanged")?;
         self.checkpoint = end;
         self.last_source = source.into();
+        self.reported_tip = Some(tip);
         Ok(())
     }
 
@@ -368,13 +408,7 @@ impl Ledger {
         }
         let height = self.checked_height()?;
         let tip = source.tip;
-        if tip < height
-            || self
-                .db
-                .chain_height()
-                .map_err(|_| DB)?
-                .is_some_and(|saved| u32::from(saved) > tip)
-        {
+        if tip < height {
             return Err("source is behind");
         }
         let remote = source.tree(height).await?;
@@ -410,6 +444,20 @@ impl Ledger {
                 return Err("no recent shared checkpoint");
             }
         } else if height == tip {
+            if self.reported_tip != Some(tip) {
+                self.db
+                    .transactionally_with_extension(
+                        |_, ext| -> std::result::Result<(), Box<dyn std::error::Error>> {
+                            ext.execute(
+                                "INSERT INTO ext_tip(id, tip) VALUES(1, ?1) ON CONFLICT(id) DO UPDATE SET tip = excluded.tip",
+                                [tip],
+                            )?;
+                            Ok(())
+                        },
+                    )
+                    .map_err(|_| DB)?;
+                self.reported_tip = Some(tip);
+            }
             return Ok(0);
         }
         let start = rewind.as_ref().map_or(height, |t| t.height as u32) + 1;

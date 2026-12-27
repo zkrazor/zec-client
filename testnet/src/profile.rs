@@ -13,7 +13,7 @@ use std::{
     path::Path,
 };
 use zcash_protocol::consensus::Network;
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -22,18 +22,12 @@ struct Request {
     profile: String,
     port: Option<u16>,
     allow_once: Option<String>,
-    password: Option<String>,
+    password: Option<recovery::ZeroizedString>,
     backup: Option<String>,
     recipient: Option<String>,
     purchase: Option<crate::payment::Purchase>,
     amount: Option<u64>,
     txid: Option<String>,
-}
-
-impl Drop for Request {
-    fn drop(&mut self) {
-        self.password.zeroize()
-    }
 }
 const IO: &str = "profile storage unavailable";
 const BACKUP: &str = "recovery.age";
@@ -52,19 +46,47 @@ fn read_backup(dir: &Path) -> Result<Vec<u8>> {
 
 #[cfg(windows)]
 fn storage_root(root: &Path) -> Result<std::path::PathBuf> {
-    use std::path::{Component, Prefix};
+    use std::path::{Component, PathBuf, Prefix};
 
     // SQLite needs extended paths even if only the payment filename exceeds
     // MAX_PATH. Preserve the logical directory when Windows redirects app data.
-    let path = std::path::absolute(root).map_err(|_| IO)?;
-    let Some(Component::Prefix(prefix)) = path.components().next() else {
+    let mut normalized = PathBuf::new();
+    let mut depth: usize = 0;
+    let mut prefix_kind = None;
+    let resolved = if root.is_absolute() {
+        root.to_path_buf()
+    } else {
+        std::path::absolute(root).map_err(|_| IO)?
+    };
+    for component in resolved.components() {
+        match component {
+            Component::Prefix(prefix) => {
+                prefix_kind = Some(prefix.kind());
+                normalized.push(component.as_os_str());
+            }
+            Component::RootDir => normalized.push(component.as_os_str()),
+            Component::CurDir => {}
+            Component::Normal(part) => {
+                normalized.push(part);
+                depth += 1;
+            }
+            Component::ParentDir => {
+                if depth == 0 {
+                    return Err(IO);
+                }
+                normalized.pop();
+                depth -= 1;
+            }
+        }
+    }
+    let Some(kind) = prefix_kind else {
         return Err(IO);
     };
-    let text = path.to_str().ok_or(IO)?;
-    match prefix.kind() {
+    let text = normalized.to_str().ok_or(IO)?;
+    match kind {
         Prefix::Disk(_) => Ok(format!(r"\\?\{text}").into()),
         Prefix::UNC(..) => Ok(format!(r"\\?\UNC\{}", &text[2..]).into()),
-        _ => Ok(path),
+        _ => Ok(normalized),
     }
 }
 
@@ -78,7 +100,7 @@ fn valid(name: &str) -> bool {
 pub async fn execute(root: &Path, input: &[u8]) -> Result<Value> {
     execute_on(root, input, Network::TestNetwork, None).await
 }
-pub type Approval = fn(&Review) -> Result<(Review, String)>;
+pub type Approval = fn(&Review) -> Result<(Review, Zeroizing<String>)>;
 pub async fn execute_on(
     root: &Path,
     input: &[u8],
@@ -108,6 +130,7 @@ pub async fn execute_on(
             | "review"
             | "broadcast"
             | "retry"
+            | "cancel"
     ) || (!new && op != "open" && request.password.is_some())
         || (op != "restore" && request.backup.is_some())
         || (!matches!(
@@ -117,7 +140,7 @@ pub async fn execute_on(
         || (op == "review") != request.amount.is_some()
         || (op == "review") != request.recipient.is_some()
         || (op != "review" && request.purchase.is_some())
-        || (send || op == "memo") != request.txid.is_some()
+        || (send || op == "memo" || op == "cancel") != request.txid.is_some()
     {
         return Err("invalid operation");
     }
@@ -138,8 +161,13 @@ pub async fn execute_on(
         if dir.exists() {
             return Err("profile already exists");
         }
-        let pass = recovery::password(request.password.take().ok_or("passphrase required")?)?;
+        let raw_pass = request
+            .password
+            .take()
+            .ok_or("passphrase required")?
+            .into_inner();
         let (seed, tree, bytes, source) = if op == "create" {
+            let pass = recovery::password(raw_pass)?;
             let mut source = Source::connect_on(network, port, allow).await?;
             let from = source.tip - 64;
             let tree = source.tree(from).await?;
@@ -152,8 +180,20 @@ pub async fn execute_on(
         } else {
             let bytes = hex::decode(request.backup.as_deref().ok_or("backup required")?)
                 .map_err(|_| "invalid backup")?;
+            let reseal_pass = if recovery::needs_reseal(&bytes) {
+                Some(raw_pass.clone())
+            } else {
+                None
+            };
+            let pass = recovery::password(raw_pass)?;
             let (seed, tree) = recovery::open(&bytes, pass, network)?;
-            (seed, tree, bytes, None)
+            let stored = if let Some(pass_for_reseal) = reseal_pass {
+                let pass = recovery::password(pass_for_reseal)?;
+                recovery::seal(&seed, &tree, pass)?
+            } else {
+                bytes
+            };
+            (seed, tree, stored, None)
         };
         let stage = tempfile::Builder::new()
             .prefix("import-")
@@ -177,7 +217,13 @@ pub async fn execute_on(
     } else {
         let mut ledger = Ledger::open_on(&dir, network)?;
         if op == "open" {
-            let pass = recovery::password(request.password.take().ok_or("passphrase required")?)?;
+            let pass = recovery::password(
+                request
+                    .password
+                    .take()
+                    .ok_or("passphrase required")?
+                    .into_inner(),
+            )?;
             let (seed, _) = recovery::open(&read_backup(&dir)?, pass, network)?;
             ledger.verify_seed(&seed)?;
         }
@@ -231,10 +277,13 @@ pub async fn execute_on(
             let bytes = plan.sign(&ledger, &approved, &seed)?;
             drop(seed);
             outbox.save(&approved, &bytes)?;
+        } else if op == "cancel" {
+            let id = request.txid.as_deref().ok_or("payment ID required")?;
+            outbox.cancel(&ledger, id)?;
         } else if op == "export" {
             result["backup"] = hex::encode(read_backup(&dir)?).into();
         }
-        let mut snapshot = if matches!(op, "open" | "status" | "export" | "review") {
+        let mut snapshot = if matches!(op, "open" | "status" | "export" | "review" | "cancel") {
             initial
         } else {
             ledger.snapshot()?
@@ -258,10 +307,16 @@ pub async fn execute_on(
 fn storage_paths_preserve_drive_and_share_roots() {
     for (input, expected) in [
         (r"C:/data/./profiles", r"\\?\C:\data\profiles"),
+        (r"C:\data\sub\..\profiles", r"\\?\C:\data\profiles"),
         (r"\\server\share\profiles", r"\\?\UNC\server\share\profiles"),
+        (
+            r"\\server\share\a\..\profiles",
+            r"\\?\UNC\server\share\profiles",
+        ),
     ] {
         let root = storage_root(Path::new(input)).unwrap();
         assert_eq!(root, Path::new(expected));
         assert_eq!(storage_root(&root).unwrap(), root);
     }
+    assert!(storage_root(Path::new(r"C:\..\profiles")).is_err());
 }
