@@ -332,7 +332,6 @@ public partial class Dashboard : UserControl
         StopPrice.Visibility = Visibility.Collapsed;
         DirectOption.Visibility = offerDirect ? Visibility.Visible : Visibility.Collapsed;
         PriceNote.Visibility = offerDirect ? Visibility.Collapsed : Visibility.Visible;
-        PriceNote.Text = "Coinbase Exchange";
     }
 
     void CancelPrice()

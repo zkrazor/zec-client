@@ -132,13 +132,18 @@ public partial class Suite
         await home.RefreshPrice(_ => Task.FromResult(quote), directOnce: true);
         check(home.PriceNote.Text == "Direct once" && (string)home.LoadPrice.Content == "Refresh via Tor",
             "direct success returns to Tor");
+        s.Go("Terminal", 2);
+        s.Go("Home");
+        check(home.PriceNote.Text == "Direct once" && !home.DirectReview.IsVisible &&
+            !home.DirectOption.IsVisible && (string)home.LoadPrice.Content == "Refresh via Tor",
+            "navigation retains price source without reusing direct permission");
         await home.RefreshPrice(_ => Task.FromResult(quote));
         check(home.PriceNote.Text == "Coinbase via Tor", "protected price");
         var bar = home.Bars.Children[0];
         var price = home.Price.Text;
         var timestamp = home.PriceState.Text;
         await home.RefreshPrice(Failed);
-        check(home.Price.Text == price && home.Bars.Children[0] == bar &&
+        check(home.PriceNote.Text == "Coinbase via Tor" && home.Price.Text == price && home.Bars.Children[0] == bar &&
             home.PriceState.Text == timestamp.Replace("Updated", "Paused") && home.LoadPrice.IsEnabled, "retain dated price");
         var delayed = new TaskCompletionSource<Market>();
         var cancelling = home.RefreshPrice(token => {
@@ -148,7 +153,8 @@ public partial class Suite
         check(home.StopPrice.IsVisible, "price cancellation available");
         home.StopPrice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await cancelling.WaitAsync(TimeSpan.FromSeconds(1));
-        check(home.LoadPrice.IsEnabled && !home.StopPrice.IsVisible && home.Price.Text == price, "price cancellation");
+        check(home.LoadPrice.IsEnabled && !home.StopPrice.IsVisible && home.Price.Text == price &&
+            home.PriceNote.Text == "Coinbase via Tor", "price cancellation");
         var prior = new TaskCompletionSource<Market>();
         CancellationToken first = default;
         var pending = home.RefreshPrice(token => { first = token; return prior.Task; });
