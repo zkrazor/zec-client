@@ -31,11 +31,11 @@ def rust_examples(rows):
 def cross_check(run, lean, compiler, src, folder):
     rows = run("cargo", "run", "--quiet", "--locked", "--release", "-p", "zec-core",
                "--example", "policy_cases")
-    if len(rows.splitlines()) != 10500:
+    if len(rows.splitlines()) != 13500:
         raise ValueError("incomplete payment policy matrix")
     compared = sp.check_output([*lean, "-DwarningAsError=true", "--run", "proofs/Review.lean", "--compare"],
                                text=True, input=rows, stderr=sp.STDOUT, timeout=60)
-    if "10500 payment cases matched" not in compared or "sorryAx" in compared:
+    if "13500 payment cases matched" not in compared or "sorryAx" in compared:
         raise ValueError("Rust and Lean disagree")
     # Force the first (zero funds) decision to 'accept'. A skipped comparison must fail.
     first, rest = rows.split("\n", 1)
@@ -55,10 +55,12 @@ def cross_check(run, lean, compiler, src, folder):
     sample.write_text(code)
     evidence = run(compiler, "build", sample, "-o", folder / "matrix.so",
                    "--require-proofs", "--deny-assumptions")
+    if "with Z3 5.1.0" not in evidence:
+        raise ValueError("unexpected Z3 version in matrix evidence")
     for i in range(len(cases)):
         if f"ensures matches_rust_{i} " not in evidence:
             raise ValueError("Rattle skipped a Rust boundary case")
-    return dict(lean_rows=10500, rattle_rows=len(cases))
+    return dict(lean_rows=13500, rattle_rows=len(cases))
 
 
 def check_proofs(config):
@@ -76,9 +78,14 @@ def check_proofs(config):
 
     lean = ["lean", "+leanprover/lean4:v4.37.0"]
     version = run(*lean, "--version").strip()
+    lean_bin = Path(run(*lean, "--print-prefix").strip()) / "bin" / "lean.exe"
+    if not lean_bin.is_file():
+        raise ValueError("missing lean binary")
+    tools["lean"] = lean_bin
     compiler = run(tools["rattlec"], "--version").strip()
     solver = run(tools["z3"], "--version").strip()
-    if "version 4.37.0," not in version or compiler != "rattlec 0.4.0" or "5.1.0 " not in solver:
+    if ("version 4.37.0," not in version or compiler != "rattlec 0.4.0" or
+            solver.split()[:3] != ["Z3", "version", "5.1.0"]):
         raise ValueError("unexpected proof tool versions")
     lean_result = run(*lean, "-DwarningAsError=true", "--run", "proofs/Review.lean")
     if "sorryAx" in lean_result or "15 payment cases matched" not in lean_result or (

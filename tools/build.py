@@ -38,9 +38,15 @@ def main():
         package = Path(tmp) / "ZecClient"
         desktop.build(lab, package)
         out = target / "ZecClient"
-        out.mkdir(exist_ok=True)
-        for name in desktop.FILES:
-            os.replace(package / name, out / name)
+        old = Path(tmp) / "ZecClient-old"
+        if out.exists():
+            out.rename(old)
+        try:
+            package.rename(out)
+        except Exception:
+            if old.exists() and not out.exists():
+                old.rename(out)
+            raise
     print("Ready: target/ZecClient/ZecClient.exe")
 
 

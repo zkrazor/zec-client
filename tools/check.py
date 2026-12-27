@@ -65,10 +65,15 @@ def configure():
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     if not os.environ.get("LIB"):
         # Allow machines with a partial newer VS installation to use a complete CRT.
+        def version_key(path):
+            return tuple(int(part) for part in path.parents[2].name.split("."))
+
         roots = [Path(os.environ[v]) for v in ("ProgramFiles", "ProgramFiles(x86)")]
-        crt = sorted(p for base in roots for p in base.glob(
-            "Microsoft Visual Studio/*/*/VC/Tools/MSVC/*/lib/x64/msvcrt.lib"))[-1]
-        sdk = sorted(roots[1].glob("Windows Kits/10/Lib/*/um/x64/kernel32.lib"))[-1]
+        crt = sorted((p for base in roots for p in base.glob(
+            "Microsoft Visual Studio/*/*/VC/Tools/MSVC/*/lib/x64/msvcrt.lib")),
+            key=version_key)[-1]
+        sdk = sorted(roots[1].glob("Windows Kits/10/Lib/*/um/x64/kernel32.lib"),
+                     key=version_key)[-1]
         os.environ["LIB"] = os.pathsep.join(map(str, (
             crt.parent, sdk.parent, sdk.parents[2] / "ucrt/x64")))
         msvc = crt.parents[2]
@@ -76,10 +81,12 @@ def configure():
         os.environ.setdefault("CC", str(msvc / "bin/Hostx64/x64/cl.exe"))
         os.environ.setdefault("INCLUDE", os.pathsep.join(map(str, (
             msvc / "include", inc / "ucrt", inc / "shared", inc / "um"))))
-    # Avoid leaking each builder's profile directory in dependency panic locations.
+    # Avoid leaking each builder's profile or checkout directory in panic locations.
     home=Path(os.environ.get("CARGO_HOME",Path.home()/".cargo")).resolve()
     os.environ["CARGO_ENCODED_RUSTFLAGS"]=chr(31).join((
-        f"--remap-path-prefix={home}=/cargo", "-Clink-arg=/Brepro"))
+        f"--remap-path-prefix={home}=/cargo",
+        f"--remap-path-prefix={ROOT.resolve()}=/src",
+        "-Clink-arg=/Brepro"))
     rust = output("rustc", "-Vv")
     cargo = output("cargo", "-V")
     if not rust.startswith("rustc 1.100.1 ") or not cargo.startswith("cargo 1.100.1 "):
@@ -172,7 +179,11 @@ def binaries(rev, head, cache, target):
     dest = cache / rev
     stamp = dest / "checksums.json"
     if head != rev and stamp.exists():
-        for name, sha in json.loads(stamp.read_text()).items():
+        expected = {name + ".exe" for name in json.loads(git("show", rev + ":tools/budgets.json"))}
+        cached = json.loads(stamp.read_text())
+        if set(cached) != expected:
+            raise ValueError("baseline checksums incomplete or unexpected")
+        for name, sha in cached.items():
             if digest(dest / name) != sha:
                 raise ValueError("baseline binary changed")
         return dest
@@ -199,7 +210,9 @@ def binaries(rev, head, cache, target):
             file = name + ".exe"
             shutil.copyfile(compiled / file, dest / file)
             checksums[file] = digest(dest / file)
-        stamp.write_text(json.dumps(checksums))
+        tmp_stamp = dest / "checksums.json.tmp"
+        tmp_stamp.write_text(json.dumps(checksums))
+        os.replace(tmp_stamp, stamp)
     return dest
 
 
@@ -264,15 +277,16 @@ def gate(report, cache, scratch):
         for rev in set(refs.values()) - bins.keys():
             bins[rev] = binaries(rev, head, cache, target)
     # Keep paired work on the same logical processor. No system settings change.
+    kernel32 = ct.WinDLL("kernel32", use_last_error=True)
     for name, row in workloads.items():
-        if not ct.windll.kernel32.SetProcessAffinityMask(ct.c_void_p(-1), 1 << (min(7, os.cpu_count())-1)):
-            raise ct.WinError()
+        if not kernel32.SetProcessAffinityMask(ct.c_void_p(-1), 1 << (min(7, os.cpu_count())-1)):
+            raise ct.WinError(ct.get_last_error())
         exe = name + ".exe"
         if name == "transfer":
             # Use one hardware thread on each physical core for proof generation.
             mask = sum(1 << i for i in range(0,min(8, os.cpu_count()),2))
-            if not ct.windll.kernel32.SetProcessAffinityMask(ct.c_void_p(-1), mask):
-                raise ct.WinError()
+            if not kernel32.SetProcessAffinityMask(ct.c_void_p(-1), mask):
+                raise ct.WinError(ct.get_last_error())
         for rev in dict.fromkeys(row["references"].values()):
             args = (bins[rev] / exe, bins[head] / exe, budgets[name])
             if name == "transfer":

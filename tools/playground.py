@@ -46,27 +46,38 @@ def fingerprint(files):
 def stage(folder, files):
     digest = fingerprint(files)
     root = folder / "runtime"
-    if not root.exists():
-        with tempfile.TemporaryDirectory(dir=folder) as scratch:
-            new = Path(scratch) / "runtime"
-            new.mkdir()
-            # Read access only on the fresh compiler copy. Never re-ACL a user's installation.
-            sp.run(["icacls", new, "/grant", "*S-1-15-2-2:(OI)(CI)RX"], stdout=sp.PIPE, check=True)
-            for relative, src in files.items():
-                out = new / relative
-                out.parent.mkdir(exist_ok=True, parents=True)
-                shutil.copyfile(src, out)
-            # Check the copy before the editor sees it. The editor checks again on first use.
-            if fingerprint({name: new / name for name in files}) != digest:
-                raise ValueError("staged compiler files changed")
+    if root.exists():
+        existing = {p.relative_to(root).as_posix(): p for p in root.rglob("*") if p.is_file()}
+        if set(existing) == set(files) and fingerprint(existing) == digest:
+            return digest
+    with tempfile.TemporaryDirectory(dir=folder) as scratch:
+        new = Path(scratch) / "runtime"
+        new.mkdir()
+        # Read access only on the fresh compiler copy. Never re-ACL a user's installation.
+        sp.run(["icacls", new, "/grant", "*S-1-15-2-2:(OI)(CI)RX"], stdout=sp.PIPE, check=True)
+        for relative, src in files.items():
+            out = new / relative
+            out.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(src, out)
+        # Check the copy before the editor sees it. The editor checks again on first use.
+        if fingerprint({name: new / name for name in files}) != digest:
+            raise ValueError("staged compiler files changed")
+        old = Path(scratch) / "runtime-old"
+        if root.exists():
+            root.rename(old)
+        try:
             new.rename(root)
+        except Exception:
+            if old.exists() and not root.exists():
+                old.rename(root)
+            raise
     return digest
 
 
 def compile_app(source, folder, digest):
     env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1",
                DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="true")
-    sp.run(["dotnet", "build", "-c", "Release", "-v", "quiet", "--nologo",
+    sp.run(["dotnet", "build", "-c", "Release", "--no-incremental", "-v", "quiet", "--nologo",
             "-p:CompilerDigest=" + digest, "-o", folder], cwd=source / "playground",
            env=env, timeout=180, check=True)
     return {name: check.digest(folder / name) for name in APP}

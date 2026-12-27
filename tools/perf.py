@@ -14,8 +14,9 @@ LIMITS = {"p95_ns": 1.05, "ops_s": 0.95, "peak_bytes": 1.10}
 
 def cpu_times():
     idle, kernel, user = ct.c_ulonglong(), ct.c_ulonglong(), ct.c_ulonglong()
-    if not ct.windll.kernel32.GetSystemTimes(ct.byref(idle), ct.byref(kernel), ct.byref(user)):
-        raise ct.WinError()
+    kernel32 = ct.WinDLL("kernel32", use_last_error=True)
+    if not kernel32.GetSystemTimes(ct.byref(idle), ct.byref(kernel), ct.byref(user)):
+        raise ct.WinError(ct.get_last_error())
     return idle.value, kernel.value + user.value
 
 
@@ -70,10 +71,11 @@ def capture(exe, args=(), request=None):
         counters = (ct.c_size_t * 9)()
         size = ct.sizeof(counters)
         counters[0] = size
-        if not ct.windll.psapi.GetProcessMemoryInfo(
+        psapi = ct.WinDLL("psapi", use_last_error=True)
+        if not psapi.GetProcessMemoryInfo(
             ct.c_void_p(int(child._handle)), ct.byref(counters), size
         ):
-            raise ct.WinError()
+            raise ct.WinError(ct.get_last_error())
         return data, counters[1]
 
 

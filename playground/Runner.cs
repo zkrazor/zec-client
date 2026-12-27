@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace ZecPlayground;
@@ -21,7 +22,7 @@ internal record Input(bool Lean, string Source, string Symbol, string Cases)
         : new(false, Resource("change.rt"), "reviewed",
             "3000000 2000000 2000 2000 = 998000\n3000000 2000000 1999 2000 = 0\n2002001 2000000 2000 2000 = 1");
 
-    private string Identifier()
+    internal string Identifier()
     {
         if (!Regex.IsMatch(Symbol, @"\A[A-Za-z_][A-Za-z0-9_]{0,63}\z", RegexOptions.CultureInvariant))
             throw new InvalidDataException("Name a single declaration with an ASCII identifier.");
@@ -56,9 +57,14 @@ internal record Input(bool Lean, string Source, string Symbol, string Cases)
             throw new InvalidDataException("Enter a nonempty source up to 64 KiB. Cases have a 4096 character limit.");
         if (Lean)
         {
-            const string flags = "-j1 -DwarningAsError=true ";
-            string inspect = check == Check.Proof ? "\n#print axioms " + Identifier() + "\n" : "";
-            return (Source + inspect, flags + (check == Check.Test ? "--run " : "") + "Model.lean");
+            const string flags = "-j1 -DwarningAsError=true -E hasSorry ";
+            if (check == Check.Test) return (Source, flags + "--run Model.lean");
+            if (check == Check.Proof)
+            {
+                _ = Identifier();
+                return (Source, flags + $"--json -o \"{scratch}\\Model.olean\"");
+            }
+            return (Source, flags + "--json Model.lean");
         }
         if (check == Check.Proof) return (Source, "prove model.rt");
         return (Source + (check == Check.Test ? Examples() : ""),
@@ -68,11 +74,59 @@ internal record Input(bool Lean, string Source, string Symbol, string Cases)
 
 internal static class Runner
 {
+    private static (bool HasWarningOrError, string Formatted, List<(string Severity, string Data, int Line, int Col, int EndLine, int EndCol)> Messages)
+        ParseLeanJson(string raw)
+    {
+        var messages = new List<(string Severity, string Data, int Line, int Col, int EndLine, int EndCol)>();
+        var output = new StringBuilder();
+        bool bad = false;
+        foreach (var rawLine in raw.Split('\n'))
+        {
+            string line = rawLine.TrimEnd('\r');
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            if (!line.StartsWith('{'))
+            {
+                output.AppendLine(line);
+                continue;
+            }
+            try
+            {
+                using var doc = JsonDocument.Parse(line);
+                var root = doc.RootElement;
+                string severity = root.TryGetProperty("severity", out var sev) ? sev.GetString() ?? "" : "";
+                string data = root.TryGetProperty("data", out var dat) ? dat.GetString() ?? "" : "";
+                string file = root.TryGetProperty("fileName", out var fn) ? fn.GetString() ?? "" : "";
+                int posLine = 0, posCol = 0, endLine = 0, endCol = 0;
+                if (root.TryGetProperty("pos", out var pos) && pos.ValueKind == JsonValueKind.Object)
+                {
+                    posLine = pos.TryGetProperty("line", out var l) ? l.GetInt32() : 0;
+                    posCol = pos.TryGetProperty("column", out var c) ? c.GetInt32() : 0;
+                }
+                if (root.TryGetProperty("endPos", out var end) && end.ValueKind == JsonValueKind.Object)
+                {
+                    endLine = end.TryGetProperty("line", out var l) ? l.GetInt32() : 0;
+                    endCol = end.TryGetProperty("column", out var c) ? c.GetInt32() : 0;
+                }
+                if (severity is "warning" or "error") bad = true;
+                messages.Add((severity, data, posLine, posCol, endLine, endCol));
+                if (severity == "information") output.AppendLine(data);
+                else output.AppendLine($"{file}:{posLine}:{posCol}: {severity}: {data}");
+            }
+            catch (JsonException)
+            {
+                bad = true;
+                output.AppendLine(line);
+            }
+        }
+        return (bad, output.ToString().TrimEnd(), messages);
+    }
+
     internal static Isolation.Result Execute(CompilerSet tools, Input input, Check check, CancellationToken stop)
     {
         if (!tools.Verified) throw new InvalidOperationException("Check the toolchain first.");
         using var token = CancellationTokenSource.CreateLinkedTokenSource(stop, tools.Changed);
         token.Token.ThrowIfCancellationRequested();
+        using var pinned = tools.PinVerifiedExecutable(input.Lean);
         using var isolation = new Isolation();
         var scratch = isolation.Scratch();
         var (source, command) = input.Prepare(check, scratch);
@@ -86,10 +140,51 @@ internal static class Runner
             {
                 Directory.CreateDirectory(Path.Combine(path, "fixtures"));
                 File.WriteAllText(Path.Combine(path, "fixtures", "payments.txt"), Input.Resource("payments.txt"));
+                if (check == Check.Proof)
+                {
+                    // Inspect the compiled module from a separate file using a root-qualified name
+                    // so unclosed namespaces or comments in Model.lean cannot hijack #print axioms.
+                    string symbol = input.Identifier();
+                    File.WriteAllText(Path.Combine(path, "Inspect.lean"),
+                        $"import Model\n#print axioms _root_.{symbol}\n");
+                }
             }
-            var result = isolation.Run(tools.Compiler(input.Lean), command, path, scratch, token.Token);
+            string runArgs = input.Lean && check == Check.Proof
+                ? $"{command} -R \"{path}\" \"{Path.Combine(path, "Model.lean")}\""
+                : command;
+            var result = isolation.Run(tools.Compiler(input.Lean), runArgs, path, scratch, token.Token);
             token.Token.ThrowIfCancellationRequested();
-            return result;
+            if (!input.Lean || check == Check.Test) return result;
+
+            var (hasWarnOrErr, formatted, _) = ParseLeanJson(result.Output);
+            int code = result.Code != 0 || hasWarnOrErr ? (result.Code != 0 ? result.Code : 1) : 0;
+            if (check == Check.Build || code != 0)
+                return new Isolation.Result(code, formatted, result.PeakBytes);
+
+            string target = input.Identifier();
+            var inspect = isolation.Run(tools.Compiler(true),
+                "-j1 -DwarningAsError=true -E hasSorry --json Inspect.lean",
+                path, scratch, token.Token, leanPath: scratch);
+            token.Token.ThrowIfCancellationRequested();
+            long peak = Math.Max(result.PeakBytes, inspect.PeakBytes);
+            var (inspectBad, inspectText, msgs) = ParseLeanJson(inspect.Output);
+            string depPrefix = $"'{target}' depends on axioms:";
+            string noAxioms = $"'{target}' does not depend on any axioms";
+            // A genuine built-in #print axioms command on line 2 spans columns 0..6 ("#print")
+            // and never contains trailing newlines or sorryAx.
+            bool verifiedAxioms = inspect.Code == 0 && !inspectBad && msgs.Count == 1 &&
+                msgs[0].Severity == "information" &&
+                msgs[0].Line == 2 && msgs[0].Col == 0 && msgs[0].EndLine == 2 && msgs[0].EndCol == 6 &&
+                !msgs[0].Data.Contains('\n') && !msgs[0].Data.Contains("sorryAx", StringComparison.Ordinal) &&
+                (msgs[0].Data.StartsWith(depPrefix, StringComparison.Ordinal) || msgs[0].Data == noAxioms);
+            if (!verifiedAxioms)
+            {
+                string message = string.IsNullOrWhiteSpace(inspectText)
+                    ? "Proof axiom inspection failed or was shadowed."
+                    : inspectText + "\nProof axiom inspection failed or was shadowed.";
+                return new Isolation.Result(inspect.Code != 0 ? inspect.Code : 1, message, peak);
+            }
+            return new Isolation.Result(0, inspectText, peak);
         }
         finally { folder.Delete(true); }
     }

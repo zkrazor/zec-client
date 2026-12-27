@@ -32,10 +32,12 @@ def build(lab, package):
     env=dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1",
              DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="true")
     # A partial XAML build can retain GeneratedInternalTypeHelper from an earlier view.
-    sp.run(["dotnet","build","-c","Release","--no-incremental","--nologo","-v","quiet","-o",package],
-           cwd="desktop",env=env,check=True,timeout=180)
+    with tempfile.TemporaryDirectory() as empty_source:
+        sp.run(["dotnet","build","-c","Release","--no-incremental","--nologo","-v","quiet",
+                "-p:RestoreSources="+empty_source,"-o",package],
+               cwd="desktop",env=env,check=True,timeout=180)
     with tempfile.TemporaryDirectory() as output:
-        sp.run(["dotnet", "build", "-c", "Release", "--nologo", "-v", "quiet", "-o", output,
+        sp.run(["dotnet", "build", "-c", "Release", "--no-incremental", "--nologo", "-v", "quiet", "-o", output,
                 "-p:RestoreLockedMode=true", "-p:NuGetAudit=false", "-p:RestoreSources=" + output],
                cwd="checkout", env=env, check=True, timeout=120)
         for name in CHECKOUT:
@@ -81,8 +83,9 @@ def run(package, folder, mode, port=None):
             raise ValueError("desktop "+mode+" failed")
         counters=(ct.c_size_t*9)()
         counters[0]=ct.sizeof(counters)
-        if not ct.windll.psapi.GetProcessMemoryInfo(ct.c_void_p(int(child._handle)),ct.byref(counters),ct.sizeof(counters)):
-            raise ct.WinError()
+        psapi=ct.WinDLL("psapi",use_last_error=True)
+        if not psapi.GetProcessMemoryInfo(ct.c_void_p(int(child._handle)),ct.byref(counters),ct.sizeof(counters)):
+            raise ct.WinError(ct.get_last_error())
         peak=counters[1]
     if not 0 < peak <= 220*1024*1024 or (mode=="probe" and ms>2500):
         raise ValueError("UI process exceeded absolute budget")

@@ -35,6 +35,8 @@ fn main() -> io::Result<()> {
                     for (p, x, q, y) in [
                         (1, amount, 2, change),
                         (2, change, 1, amount),
+                        (2, amount, 1, change),
+                        (2, change, 2, change),
                         (3, amount, 2, change),
                         (1, amount, 3, change),
                         (1, amount, 1, change),

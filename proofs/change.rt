@@ -13,7 +13,7 @@ fn change(funds: u64, payment: u64, fee: u64) -> u64
 fn reviewed(funds: u64, payment: u64, cap: u64, fee: u64) -> u64
     ensures conserved { result == 0 || result + payment + fee == funds }
     ensures bounded { result <= funds }
-    ensures limits { result == 0 || (fee > 0 && fee <= cap && payment > 0 && funds <= 2100000000000000) }
+    ensures limits { result == 0 || (fee > 0 && fee <= cap && payment > 0 && funds <= 2100000000000000 && payment < funds && fee < funds - payment) }
     ensures complete { funds > 2100000000000000 || payment == 0 || fee == 0 || fee > cap || payment >= funds || fee >= funds - payment || result > 0 }
 {
     if funds > 2100000000000000 || payment == 0 || fee == 0 || fee > cap || payment >= funds {

@@ -12,6 +12,7 @@ internal sealed class Isolation : IDisposable
 {
     private readonly nint sid;
     private readonly string profile = "ZecClient.ProofRunner." + Guid.NewGuid().ToString("N");
+    private int disposed;
     internal SecurityIdentifier Identity { get; }
     // Both libuv startup and the Rust process launcher require system registry access.
     private static readonly SecurityIdentifier RegistryRead = GetRegistrySid();
@@ -98,7 +99,7 @@ internal sealed class Isolation : IDisposable
     internal record Result(int Code, string Output, long PeakBytes);
 
     internal Result Run(string executable, string arguments, string dir, string temp,
-        CancellationToken stop)
+        CancellationToken stop, string? leanPath = null)
     {
         using var job = CreateJobObjectW(0, null);
         Require(!job.IsInvalid);
@@ -161,7 +162,8 @@ internal sealed class Isolation : IDisposable
             };
             string root = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
             string bin = Path.GetDirectoryName(executable)!;
-            string env = $"APPDATA={temp}\0LOCALAPPDATA={temp}\0PATH={bin};{root}\\System32\0SystemRoot={root}\0TEMP={temp}\0TMP={temp}\0USERPROFILE={temp}\0WINDIR={root}\0\0";
+            string leanVar = string.IsNullOrEmpty(leanPath) ? "" : $"LEAN_PATH={leanPath}\0";
+            string env = $"APPDATA={temp}\0{leanVar}LOCALAPPDATA={temp}\0PATH={bin};{root}\\System32\0SystemRoot={root}\0TEMP={temp}\0TMP={temp}\0USERPROFILE={temp}\0WINDIR={root}\0\0";
             var command = new StringBuilder($"\"{executable}\" {arguments}");
             stop.ThrowIfCancellationRequested();
             // Suspended until the restricted token and identity have been inspected.
@@ -199,6 +201,19 @@ internal sealed class Isolation : IDisposable
         }
         finally
         {
+            TerminateJobObject(job, 1);
+            int acctSize = Marshal.SizeOf<JobAccounting>();
+            var acctBuf = Marshal.AllocHGlobal(acctSize);
+            try
+            {
+                for (int i = 0; i < 200; i++)
+                {
+                    if (!QueryInformationJobObject(job, 1, acctBuf, acctSize, 0)) break;
+                    if (Marshal.PtrToStructure<JobAccounting>(acctBuf).ActiveProcesses == 0) break;
+                    Thread.Sleep(10);
+                }
+            }
+            finally { Marshal.FreeHGlobal(acctBuf); }
             if (attributes != 0) DeleteProcThreadAttributeList(attributes);
             foreach (var ptr in storage) Marshal.FreeHGlobal(ptr);
         }
@@ -206,7 +221,12 @@ internal sealed class Isolation : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         FreeSid(sid);
-        Marshal.ThrowExceptionForHR(DeleteAppContainerProfile(profile));
+        for (int i = 0; i < 10; i++)
+        {
+            if (DeleteAppContainerProfile(profile) >= 0) return;
+            Thread.Sleep(50);
+        }
     }
 }

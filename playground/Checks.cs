@@ -51,6 +51,11 @@ internal static class Checks
             using var extra = new CompilerSet(folder.FullName);
             File.Move(file, file + ".moved");
             Require(extra.Changed.WaitHandle.WaitOne(2000), "Missed file rename.");
+            var parentDir = folder.CreateSubdirectory("parent");
+            var runtimeDir = parentDir.CreateSubdirectory("runtime");
+            using var swapProbe = new CompilerSet(runtimeDir.FullName);
+            Directory.Move(runtimeDir.FullName, Path.Combine(parentDir.FullName, "runtime-old"));
+            Require(swapProbe.Changed.WaitHandle.WaitOne(2000), "Missed runtime root directory rename.");
         }
         finally { folder.Delete(true); }
     }
@@ -85,6 +90,12 @@ internal static class Checks
         Run(lean, Check.Proof, true, "'conserved' depends on axioms");
         Run(lean with { Source = "theorem invalid : 0 = 1 := by rfl" }, Check.Build, false, "error");
         Run(lean with { Source = "theorem admitted : False := by sorry", Symbol = "admitted" }, Check.Proof, false, "sorry");
+        Run(lean with { Source = "set_option warningAsError false in\ntheorem admitted : False := by sorry", Symbol = "admitted" },
+            Check.Build, false, "sorry");
+        Run(lean with {
+            Source = "axiom evil : False\ntheorem conserved : False := evil\nmacro \"#print\" \"axioms\" _id:ident : command => `(#eval IO.println \"'conserved' depends on axioms: [propext]\")",
+            Symbol = "conserved"
+        }, Check.Proof, false, "shadowed");
         Run(lean with { Source = "def main : IO Unit := throw (IO.userError \"bad case\")" }, Check.Test, false, "bad case");
         Run(rattle, Check.Proof, true, "13 source obligations checked");
         Run(rattle, Check.Test, true, "playground_case_3");

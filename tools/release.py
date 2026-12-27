@@ -89,10 +89,23 @@ def release(destination):
         with zipfile.ZipFile(asset) as z:
             z.extractall(destination)
         require_matching(expected,{name:desktop.sha(destination/"ZecClient"/name) for name in desktop.FILES})
+        screenshots = {}
+        for src, dst in (
+            (cache / head / "desktop-test/ready.png", "Preview.png"),
+            (cache / head / "desktop-test/testnet-new.png", "Testnet.png"),
+            (cache / head / "desktop-test/mainnet-new.png", "Mainnet.png"),
+            (cache / head / "desktop-test/terminal-offline.png", "Terminal.png"),
+            (cache / head / "playground.png", "Playground.png"),
+        ):
+            if not src.is_file() or src.stat().st_size == 0:
+                raise ValueError("missing or empty release screenshot: " + dst)
+            shutil.copyfile(src, destination / dst)
+            screenshots[dst] = desktop.sha(destination / dst)
         report["rebuild"]=dict(archive_sha256=desktop.sha(asset),lock_sha256=desktop.sha(Path("Cargo.lock")),
                                 testnet_lock_sha256=desktop.sha(Path("testnet/Cargo.lock")),
                                 transport_lock_sha256=desktop.sha(Path("transport/Cargo.lock")),
-                                files=rebuilt,scope="same Windows host, new source and target directories")
+                                files=rebuilt,screenshots=screenshots,
+                                scope="same Windows host, new source and target directories")
         (destination/"evidence.json").write_text(json.dumps(report,indent=2)+"\n")
         tools = destination / "ZecTools"
         tools.mkdir()
@@ -101,11 +114,6 @@ def release(destination):
             raise ValueError("developer executable changed")
         (destination/"SHA256SUMS.txt").write_text(
             desktop.sha(asset)+"  "+asset.name+"\n"+desktop.sha(cli)+"  ZecTools/zec.exe\n")
-        shutil.copyfile(cache/head/"desktop-test/ready.png",destination/"Preview.png")
-        shutil.copyfile(cache/head/"desktop-test/testnet-new.png",destination/"Testnet.png")
-        shutil.copyfile(cache/head/"desktop-test/mainnet-new.png",destination/"Mainnet.png")
-        shutil.copyfile(cache/head/"desktop-test/terminal-offline.png",destination/"Terminal.png")
-        shutil.copyfile(cache/head/"playground.png",destination/"Playground.png")
         print(desktop.sha(asset),asset.name)
 
 

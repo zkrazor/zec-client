@@ -241,3 +241,44 @@ class GateTests(unittest.TestCase):
                      "core/key.pem", "wallet.dat", "private/words.md", "build/zec.exe"]:
             with self.assertRaises(ValueError):
                 audit([name])
+
+    def test_cached_baseline_rejects_incomplete_checksums(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import check
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp)
+            rev, head = "a" * 40, "b" * 40
+            dest = cache / rev
+            dest.mkdir()
+            (dest / "review.exe").write_bytes(b"ok")
+            (dest / "checksums.json").write_text(json.dumps({}))
+            with patch.object(check, "git", return_value=json.dumps({"review": {}})):
+                with self.assertRaises(ValueError):
+                    check.binaries(rev, head, cache, cache / "target")
+
+    def test_playground_stage_restages_mismatched_runtime(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import playground
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "src"
+            src.mkdir()
+            tool = src / "lean.exe"
+            tool.write_bytes(b"fresh-compiler")
+            out = root / "out"
+            out.mkdir()
+            stale = out / "runtime/bin"
+            stale.mkdir(parents=True)
+            (stale / "lean.exe").write_bytes(b"stale-compiler")
+            with patch.object(sp, "run") as icacls:
+                digest = playground.stage(out, {"bin/lean.exe": tool})
+            self.assertEqual(icacls.call_count, 1)
+            self.assertEqual((out / "runtime/bin/lean.exe").read_bytes(), b"fresh-compiler")
+            self.assertEqual(digest, playground.fingerprint({"bin/lean.exe": tool}))

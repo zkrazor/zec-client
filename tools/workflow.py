@@ -54,8 +54,9 @@ class Session:
 
 def cpu_seconds(child):
     ticks = [ct.c_ulonglong() for _ in range(4)]
-    if not ct.windll.kernel32.GetProcessTimes(ct.c_void_p(int(child._handle)), *map(ct.byref,ticks)):
-        raise ct.WinError()
+    kernel32 = ct.WinDLL("kernel32", use_last_error=True)
+    if not kernel32.GetProcessTimes(ct.c_void_p(int(child._handle)), *map(ct.byref,ticks)):
+        raise ct.WinError(ct.get_last_error())
     return (ticks[2].value+ticks[3].value)*1e-7
 
 

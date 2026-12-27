@@ -9,7 +9,8 @@ def approve (funds amount cap fee r1 v1 r2 v2 : Nat) : Bool :=
      (r2 = 1 ∧ v2 = amount ∧ r1 = 2 ∧ v1 = funds - amount - fee)))
 
 theorem conserved (f a c k p x q y : Nat) (h : approve f a c k p x q y = true) :
-    x + y + k = f ∧ k ≤ c ∧ ((p = 1 ∧ x = a ∧ q = 2) ∨ (q = 1 ∧ y = a ∧ p = 2)) := by
+    x + y + k = f ∧ 0 < a ∧ 0 < k ∧ k ≤ c ∧ f ≤ 2100000000000000 ∧
+    ((p = 1 ∧ x = a ∧ q = 2 ∧ 0 < y) ∨ (q = 1 ∧ y = a ∧ p = 2 ∧ 0 < x)) := by
   simp only [approve, decide_eq_true_eq] at h
   rcases h with ⟨_, _, _, _, _, h | h⟩ <;> omega
 
@@ -26,5 +27,5 @@ def main (args : List String) : IO Unit := do
     unless (approve f a c k p x q y).toNat == e do
       throw (IO.userError s!"payment mismatch on row {count + 1}")
     count := count + 1
-  unless count == (if cross then 10500 else 15) do throw (IO.userError "missing cases")
+  unless count == (if cross then 13500 else 15) do throw (IO.userError "missing cases")
   IO.println s!"{count} payment cases matched"

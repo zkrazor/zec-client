@@ -37,6 +37,19 @@ internal static class Native
         internal nuint ProcessMemory, JobMemory, PeakProcess, PeakJob;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct JobAccounting
+    {
+        internal long TotalUserTime, TotalKernelTime, ThisPeriodTotalUserTime, ThisPeriodTotalKernelTime;
+        internal uint TotalPageFaultCount, TotalProcesses, ActiveProcesses, TotalTerminatedProcesses;
+    }
+
+    [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
+    internal static extern SafeFileHandle CreateFileW(string name, uint access, uint share, nint security,
+        uint disposition, uint flags, nint template);
+    [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
+    internal static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, [Out] char[] path, uint count, uint flags);
+
     [DllImport("userenv.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
     internal static extern int CreateAppContainerProfile(string name, string label, string description, nint capabilities, int count, out nint sid);
     [DllImport("userenv.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
