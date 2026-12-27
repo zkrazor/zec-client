@@ -29,7 +29,7 @@ sealed record ExternalSwap(Route Route, string Refund, string Recipient)
     static async Task ValidateAddress(Asset asset, string address, CancellationToken token)
     {
         if (address.Length is < 20 or > 64 || address == asset.Example ||
-            address is BridgedMint or UsdcMint) throw new InvalidDataException();
+            asset != Asset.Native && PublicData.KnownSolanaAsset(address)) throw new InvalidDataException();
         string network = asset == Asset.Native ? "zcash" :
             Supported(asset) ? "solana" : throw new InvalidDataException();
         var result = await Inspector.Ask(new { op = "external", network, address }, token);
@@ -56,7 +56,10 @@ sealed record ExternalSwap(Route Route, string Refund, string Recipient)
     {
         var estimate = Route.ReadTerms(fields, Body(), now);
         string deposit = fields.GetProperty("depositAddress").GetString()!;
-        if (deposit == Refund || deposit == Recipient || Route.Deadline <= now.AddMinutes(5))
+        DateTimeOffset? inactive = fields.TryGetProperty("timeWhenInactive", out var inactiveVal)
+            ? inactiveVal.GetDateTimeOffset() : null;
+        DateTimeOffset effective = inactive is DateTimeOffset t && t < Route.Deadline ? t : Route.Deadline;
+        if (deposit == Refund || deposit == Recipient || effective <= now.AddMinutes(5))
             throw new InvalidDataException();
         string Fee(string key, Asset asset)
         {
@@ -67,16 +70,19 @@ sealed record ExternalSwap(Route Route, string Refund, string Recipient)
         string withdrawal = Fee("withdrawFee", Route.To);
         string refund = Fee("refundFee", Route.From);
         await ValidateAddress(Route.From, deposit, token);
-        return new DepositTerms(this, estimate, deposit, withdrawal, refund);
+        return new DepositTerms(this, estimate, deposit, withdrawal, refund, inactive);
     }
 }
 
-sealed record DepositTerms(ExternalSwap Swap, Estimate Estimate, string Deposit, string WithdrawalFee, string RefundFee)
+sealed record DepositTerms(ExternalSwap Swap, Estimate Estimate, string Deposit, string WithdrawalFee, string RefundFee,
+    DateTimeOffset? Inactive = null)
 {
     internal string? Signature { get; init; }
 
+    internal DateTimeOffset EffectiveDeadline =>
+        Inactive is DateTimeOffset t && t < Swap.Route.Deadline ? t : Swap.Route.Deadline;
     // Stop showing payment instructions early to allow time for confirmation.
-    internal DateTimeOffset SendBy => Swap.Route.Deadline.AddMinutes(-5);
+    internal DateTimeOffset SendBy => EffectiveDeadline.AddMinutes(-5);
     internal bool Active(DateTimeOffset now) => now >= Estimate.Time.AddSeconds(-30) && now < SendBy;
 
     internal async Task CheckReceipt(JsonElement response, CancellationToken token)

@@ -211,24 +211,37 @@ public partial class Suite : Window
     internal void WalletChanged()
     {
         terminal?.MaskNative(main);
-        if (current == overview && !locking) overview?.Refresh(main);
+        if (!closed && current == overview && !locking) overview?.Refresh(main);
         else overview?.Conceal();
     }
 
+    static void Safe(Action step)
+    {
+        try { step(); }
+        catch (Exception) { }
+    }
+
     bool locking;
+    internal bool Locking => locking;
+
     internal void LockAll(object sender, RoutedEventArgs e)
     {
+        if (locking) return;
         locking = true;
-        main?.LockView();
-        test?.LockView();
-        terminal?.LeaveTool();
-        terminal?.ClearWalletData();
-        overview?.Conceal();
-        MarketRoute.Stop();
-        EndCheckout();
-        Go("Home");
-        locking = false;
-        ContextLabel.Text = "Wallets locked   /   Checkout closed";
+        try
+        {
+            suiteIdle.Stop();
+            Safe(() => main?.LockView());
+            Safe(() => test?.LockView());
+            Safe(() => terminal?.LeaveTool());
+            Safe(() => terminal?.ClearWalletData());
+            Safe(() => overview?.Conceal());
+            Safe(MarketRoute.Stop);
+            Safe(EndCheckout);
+            if (!closed) Safe(() => Go("Home"));
+        }
+        finally { locking = false; }
+        if (!closed) ContextLabel.Text = "Wallets locked   /   Checkout closed";
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -244,14 +257,14 @@ public partial class Suite : Window
     protected override void OnClosed(EventArgs e)
     {
         closed = true;
-        StopWatchingSession();
-        overview?.Close();
-        MarketRoute.Stop();
-        checkout?.Dispose();
-        terminal?.Close();
-        main?.Close();
-        test?.Close();
-        lab?.Close();
+        Safe(StopWatchingSession);
+        Safe(() => overview?.Close());
+        Safe(MarketRoute.Stop);
+        Safe(() => checkout?.Dispose());
+        Safe(() => terminal?.Close());
+        Safe(() => main?.Close());
+        Safe(() => test?.Close());
+        Safe(() => lab?.Close());
         base.OnClosed(e);
     }
 }

@@ -89,6 +89,7 @@ sealed partial class PublicData
             entries.Add(new(symbol, "Zcash rune", "", null, rune));
         }
         var linked = new HashSet<string>(StringComparer.Ordinal);
+        var mintOwners = new Dictionary<string, int?>(StringComparer.Ordinal);
         foreach (var row in DirectoryRows(root.GetProperty("runes")))
         {
             if (row.GetProperty("status").GetString() != "confirmed") continue;
@@ -100,10 +101,22 @@ sealed partial class PublicData
                 rune.Height != Number(row.GetProperty("height")) || rune.Maximum != CountUnits(row,"max") ||
                 rune.Limit != CountUnits(row,"lim"))
             {
+                if (entry.Mint.Length > 0 && mintOwners.TryGetValue(entry.Mint, out var owner) && owner == pos)
+                    mintOwners[entry.Mint] = null;
                 entries[pos] = entry with { Mint = "" };
                 continue;
             }
-            entries[pos] = entry with { Mint = ListingMint(row) };
+            string mint = ListingMint(row);
+            if (mintOwners.TryGetValue(mint, out var existing))
+            {
+                if (existing is int prev && entries[prev].Mint == mint)
+                    entries[prev] = entries[prev] with { Mint = "" };
+                mintOwners[mint] = null;
+                entries[pos] = entry with { Mint = "" };
+                continue;
+            }
+            mintOwners[mint] = pos;
+            entries[pos] = entry with { Mint = mint };
         }
         entries.Sort((a,b) => b.Rune!.Height.CompareTo(a.Rune!.Height));
         return new(entries.ToArray(), DateTime.UtcNow, cursor);

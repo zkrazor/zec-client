@@ -197,6 +197,12 @@ public partial class Suite
             await Dispatcher.Yield(DispatcherPriority.Loaded);
             Check(s.current == s.overview && firstTool.OrderSlot.Content == null && firstTool.Quantity.Text == "",
                 "suspend clears external order without opening wallet");
+            s.Go("Terminal", 0);
+            firstTool.Cookie.Password = "rpc:secret";
+            s.ObserveSuiteInput();
+            s.CheckSuiteInactivity(s.suiteLastInput + 300000);
+            Check(s.current == s.overview && firstTool.Cookie.Password.Length == 0,
+                "suite idle lock clears terminal when wallets are locked");
             s.WalletAction("Create");
             var wallet = s.main!;
             Wallet.Capture(s, "suite-create", 1236, 812);

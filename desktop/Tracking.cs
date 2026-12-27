@@ -45,12 +45,12 @@ sealed record RouteStatus(string State, string Origin, string Destination, DateT
         return list.EnumerateArray().Select(item => item.GetProperty("hash").GetString()!).ToArray();
     }
 
-    internal void Validate(DateTimeOffset now)
+    internal void Validate(DateTimeOffset now, bool checkFuture = true)
     {
         var from = AssetById(Origin);
         var to = AssetById(Destination);
         if ((from == Asset.Native) == (to == Asset.Native) ||
-            Updated > now.AddSeconds(30) || Updated.Year < 2024) throw new InvalidDataException();
+            checkFuture && Updated > now.AddSeconds(30) || Updated.Year < 2024) throw new InvalidDataException();
         _ = Description;
         _ = Amount(from, Deposited);
         _ = Amount(from, Paid);
@@ -71,7 +71,12 @@ sealed record RouteStatus(string State, string Origin, string Destination, DateT
         var response = result.GetProperty("quoteResponse");
         var quote = response.GetProperty("quote");
         var request = response.GetProperty("quoteRequest");
-        var expectedMemo = quote.TryGetProperty("depositMemo", out var m) ? m.GetString() ?? "" : "";
+        string expectedMemo = "";
+        if (quote.TryGetProperty("depositMemo", out var m))
+        {
+            if (m.ValueKind == JsonValueKind.String) expectedMemo = m.GetString() ?? "";
+            else if (m.ValueKind != JsonValueKind.Null) throw new InvalidDataException();
+        }
         if (request.GetProperty("dry").GetBoolean() || quote.GetProperty("depositAddress").GetString() != address ||
             expectedMemo != memo) throw new InvalidDataException();
         var details = result.GetProperty("swapDetails");

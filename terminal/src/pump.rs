@@ -39,10 +39,11 @@ pub(super) fn lookup(request: &Value) -> Option<Value> {
     if !(1..=40).contains(&mints.len()) {
         return None;
     }
-    let curves = mints
-        .iter()
-        .map(|s| address(key(s.as_str()?)?, program))
-        .collect::<Option<Vec<_>>>()?;
+    let mut curves = Vec::with_capacity(mints.len());
+    for entry in mints {
+        let mint = entry.as_str()?;
+        curves.push(key(mint).and_then(|bytes| address(bytes, program)));
+    }
     Some(json!({ "curves": curves, "program": PROGRAM }))
 }
 
@@ -64,12 +65,13 @@ mod tests {
             ])
         );
         let mint = &mints[0];
-        for invalid in [
-            json!([]),
-            json!([mint, "0"]),
-            json!(["1".repeat(32)]),
-            json!(vec![mint; 41]),
-        ] {
+        // Individual invalid mints return null instead of poisoning the whole page batch.
+        let partial = lookup(&json!({"mints": [mint, "0", "1".repeat(32)]})).unwrap();
+        assert_eq!(
+            partial["curves"],
+            json!(["3KbZjpZ3okKkZjb46JDyix1GH1rKFqxb459cS67dpDhk", null, null])
+        );
+        for invalid in [json!([]), json!([123]), json!(vec![mint; 41])] {
             assert!(lookup(&json!({"mints": invalid})).is_none());
         }
     }

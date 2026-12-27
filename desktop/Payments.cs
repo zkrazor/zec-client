@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -209,9 +210,27 @@ public partial class ChainWallet
         token.ThrowIfCancellationRequested();
         if (!MatchesInvoice(review)) throw new InvalidDataException();
         Notice.Text = "Signing and checking the proof locally…";
-        var reply = JsonSerializer.SerializeToUtf8Bytes(new { op = "approve", review, password = Unlock.Password });
+        var passUtf8 = SecurePass.ExtractUtf8(Unlock);
         Unlock.Clear();
-        return reply;
+        using var ms = new MemoryStream();
+        try
+        {
+            using (var writer = new Utf8JsonWriter(ms))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("op", "approve");
+                writer.WritePropertyName("review");
+                review.WriteTo(writer);
+                writer.WriteString("password"u8, passUtf8);
+                writer.WriteEndObject();
+            }
+            return ms.ToArray();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(passUtf8);
+            CryptographicOperations.ZeroMemory(ms.GetBuffer());
+        }
     }
 
     void HideReview()

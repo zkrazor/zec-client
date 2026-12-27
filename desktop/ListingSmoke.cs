@@ -67,6 +67,21 @@ public partial class Terminal
         }
         var ambiguous = PublicData.ReadRunes(JsonSerializer.SerializeToElement(RuneFixture(126, true)));
         check(ambiguous.Entries[0].Mint == "", "ignore ambiguous mint association");
+        var mintCollision = PublicData.ReadRunes(JsonSerializer.SerializeToElement(new {
+            indexed = new {
+                cursor = 126,
+                list = new[] {
+                    new { tick = "ECHO", deploy = new string('a', 64), height = 120, max = "1000", lim = "10", minted = "100" },
+                    new { tick = "OTHER", deploy = new string('b', 64), height = 119, max = "90", lim = "30", minted = "0" }
+                }
+            },
+            runes = new[] {
+                new { status = "confirmed", tick = "ECHO", mint = SampleMint, reveal = new string('a', 64), height = 120, max = "1000", lim = "10" },
+                new { status = "confirmed", tick = "OTHER", mint = SampleMint, reveal = new string('b', 64), height = 119, max = "90", lim = "30" }
+            }
+        }));
+        check(mintCollision.Entries[0].Mint == "" && mintCollision.Entries[1].Mint == "",
+            "unlink both runes on Solana mint collision");
         try
         {
             PublicData.ReadRunes(JsonSerializer.SerializeToElement(RuneFixture(118)));

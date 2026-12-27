@@ -55,7 +55,7 @@ public partial class ChainWallet
         lockGeneration++;
         intent = "";
         HideSaved();
-        running?.Cancel();
+        try { running?.Cancel(); } catch (ObjectDisposedException) { }
         consent?.TrySetCanceled();
         HideReview();
         ForgetOrder();
@@ -68,6 +68,11 @@ public partial class ChainWallet
         {
             suite.terminal?.ClearWalletData();
             suite.overview?.Conceal();
+            if (!suite.Locking)
+            {
+                MarketRoute.Stop();
+                suite.EndCheckout();
+            }
             suite.WalletChanged();
         }
     }
@@ -75,14 +80,45 @@ public partial class ChainWallet
 
 public partial class Suite
 {
+    static readonly TimeSpan SuiteIdleLimit = TimeSpan.FromMinutes(5);
+    readonly DispatcherTimer suiteIdle = new(DispatcherPriority.Input);
+    internal long suiteLastInput;
+
     void WatchWindowsSession()
     {
+        suiteIdle.Tick += (_, _) => CheckSuiteInactivity(Environment.TickCount64);
+        PreviewKeyDown += (_, _) => ObserveSuiteInput();
+        PreviewMouseDown += (_, _) => ObserveSuiteInput();
+        PreviewMouseWheel += (_, _) => ObserveSuiteInput();
+        PreviewTouchDown += (_, _) => ObserveSuiteInput();
         SystemEvents.SessionSwitch += OnSessionSwitch;
         SystemEvents.PowerModeChanged += OnPowerChange;
     }
 
+    internal void ObserveSuiteInput()
+    {
+        if (closed) return;
+        suiteLastInput = Environment.TickCount64;
+        if (suiteIdle.IsEnabled) return;
+        suiteIdle.Interval = SuiteIdleLimit;
+        suiteIdle.Start();
+    }
+
+    internal void CheckSuiteInactivity(long now)
+    {
+        if (!suiteIdle.IsEnabled || closed) return;
+        long remaining = (long)SuiteIdleLimit.TotalMilliseconds - (now - suiteLastInput);
+        if (remaining <= 0)
+        {
+            suiteIdle.Stop();
+            LockAll(this, new RoutedEventArgs());
+        }
+        else suiteIdle.Interval = TimeSpan.FromMilliseconds(remaining);
+    }
+
     void StopWatchingSession()
     {
+        suiteIdle.Stop();
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         SystemEvents.PowerModeChanged -= OnPowerChange;
     }

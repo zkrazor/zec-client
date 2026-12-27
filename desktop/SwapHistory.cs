@@ -16,12 +16,13 @@ sealed record SavedSwap(string Address, string Memo, string Origin, string Desti
     internal bool Matches(RouteStatus report) => report.Origin == Origin && report.Destination == Destination &&
         report.Updated >= (Last?.Updated ?? Created.AddSeconds(-30));
 
-    internal void Validate(DateTimeOffset now)
+    internal void Validate(DateTimeOffset now, bool checkFuture = true)
     {
         PublicData.CheckDeposit(Address, Memo);
         var from = RouteStatus.AssetById(Origin);
         var to = RouteStatus.AssetById(Destination);
-        if ((from == Asset.Native) == (to == Asset.Native) || Created.Year < 2024 || Created > now.AddSeconds(30))
+        if ((from == Asset.Native) == (to == Asset.Native) || Created.Year < 2024 ||
+            checkFuture && Created > now.AddSeconds(30))
             throw new InvalidDataException();
         if (Signature != null)
         {
@@ -32,7 +33,7 @@ sealed record SavedSwap(string Address, string Memo, string Origin, string Desti
         else if (Last == null) throw new InvalidDataException();
         if (Last != null)
         {
-            Last.Validate(now);
+            Last.Validate(now, checkFuture);
             if (Last.Origin != Origin || Last.Destination != Destination || Last.Updated < Created.AddSeconds(-30))
                 throw new InvalidDataException();
         }
@@ -51,7 +52,8 @@ sealed class SwapHistory(string root)
         foreach (var row in rows)
         {
             if (!ids.Add((row.Address, row.Memo))) throw new InvalidDataException();
-            row.Validate(now);
+            // Do not brick persisted receipts if NTP steps the system clock backward.
+            row.Validate(now, checkFuture: false);
         }
     }
 
@@ -59,7 +61,7 @@ sealed class SwapHistory(string root)
 
     internal void Change(SavedSwap row, bool remove, CancellationToken token) => receipts.Change(token, rows =>
     {
-        row.Validate(DateTimeOffset.UtcNow);
+        row.Validate(DateTimeOffset.UtcNow, checkFuture: !remove);
         var index = rows.FindIndex(row.SameDeposit);
         if (index >= 0)
         {

@@ -50,7 +50,7 @@ sealed partial class PublicData
     {
         Asset[] coins;
         Pool[][] pages = [];
-        var expected = new Dictionary<string, string>();
+        var expected = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         if (page == 0)
         {
             if (Key58(mint) == SolZec) throw new FormatException();
@@ -61,7 +61,11 @@ sealed partial class PublicData
             if (page is < 1 or > 5 || mint.Length != 0) throw new ArgumentOutOfRangeException(nameof(page));
             pages = await Task.WhenAll(ReadPools(page * 2 - 1, token), ReadPools(page * 2, token)).ConfigureAwait(false);
             var candidates = pages.SelectMany(a => a).Where(p => p.SupportsCurve).ToArray();
-            foreach (var p in candidates.Where(p => p.Venue == "pump-fun")) expected.TryAdd(p.Base, p.Address);
+            foreach (var p in candidates.Where(p => p.Venue == "pump-fun"))
+            {
+                if (!expected.TryGetValue(p.Base, out var set)) expected[p.Base] = set = new(StringComparer.Ordinal);
+                set.Add(p.Address);
+            }
             coins = candidates.Select(p => p.Paired!).DistinctBy(a => a.Id).ToArray();
         }
         if (coins.Length == 0) return new([], page, 0, DateTime.UtcNow, pages);
@@ -70,9 +74,22 @@ sealed partial class PublicData
         var ids = coins.Select(a => a.Id).ToArray();
         var found = await Inspector.Ask(new { op = "pump", mints = ids }, token).ConfigureAwait(false);
         var program = found.GetProperty("program").GetString()!;
-        var curves = found.GetProperty("curves").EnumerateArray().Select(k => k.GetString()!).ToArray();
-        if (curves.Length != coins.Length) throw new InvalidDataException();
-        var keys = ids.Concat(curves).ToArray();
+        var rawCurves = found.GetProperty("curves").EnumerateArray()
+            .Select(k => k.ValueKind == JsonValueKind.Null ? null : k.GetString()).ToArray();
+        if (rawCurves.Length != coins.Length) throw new InvalidDataException();
+        var valid = new List<(Asset Coin, string Curve)>(coins.Length);
+        for (int i = 0; i < coins.Length; i++)
+        {
+            if (rawCurves[i] is not string curveAddress)
+            {
+                if (page == 0) throw new InvalidDataException();
+                continue;
+            }
+            if (expected.TryGetValue(ids[i], out var allowed) && !allowed.Contains(curveAddress)) continue;
+            valid.Add((coins[i], curveAddress));
+        }
+        if (valid.Count == 0) return new([], page, 0, DateTime.UtcNow, pages);
+        var keys = valid.Select(v => v.Coin.Id).Concat(valid.Select(v => v.Curve)).ToArray();
         var rpc = await Fetch(SolanaRpc, new {
             jsonrpc = "2.0", id = 1, method = "getMultipleAccounts",
             @params = new object[] { keys, new { commitment = "finalized", encoding = "base64",
@@ -86,12 +103,11 @@ sealed partial class PublicData
         if (slot == 0 || accounts.GetArrayLength() != keys.Length) throw new InvalidDataException();
 
         var decoded = new List<PumpCurve>();
-        for (int i = 0; i < coins.Length; i++)
+        for (int i = 0; i < valid.Count; i++)
         {
-            if (expected.TryGetValue(ids[i], out var expectedCurve) && expectedCurve != curves[i]) continue;
-            var curve = accounts[i + coins.Length];
+            var curve = accounts[i + valid.Count];
             if (curve.ValueKind == JsonValueKind.Null || accounts[i].ValueKind == JsonValueKind.Null) continue;
-            var row = DecodeCurve(coins[i], curves[i], accounts[i], curve, program);
+            var row = DecodeCurve(valid[i].Coin, valid[i].Curve, accounts[i], curve, program);
             if (row != null) decoded.Add(row);
         }
         return new(decoded.OrderBy(c => c.Complete).ThenByDescending(c => c.Quote).ToArray(), page, slot, DateTime.UtcNow, pages);
@@ -104,7 +120,9 @@ sealed partial class PublicData
         if (space < 0 || account.GetProperty("executable").GetBoolean() || data.GetArrayLength() != 2 ||
             data[1].GetString() != "base64" || data[0].GetString() is not { Length: <= 224 } encoded)
             throw new InvalidDataException();
-        var bytes = Convert.FromBase64String(encoded);
+        byte[] bytes;
+        try { bytes = Convert.FromBase64String(encoded); }
+        catch (FormatException) { throw new InvalidDataException(); }
         if (bytes.Length != Math.Min(space, 166)) throw new InvalidDataException();
         return bytes;
     }

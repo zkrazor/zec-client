@@ -68,8 +68,15 @@ public partial class ChainWallet
         Receipts.Focus();
     }
 
+    Receipt? pendingMemoReceipt;
+    string pendingMemoHost = "";
+
     void ConcealMemo()
     {
+        pendingMemoReceipt = null;
+        pendingMemoHost = "";
+        MemoPrompt.Text = "";
+        MemoConfirm.Visibility = Visibility.Collapsed;
         MemoText.Clear();
         MemoDisplay.Visibility = Visibility.Collapsed;
         PaymentIdentity.Visibility = MemoActions.Visibility = Visibility.Visible;
@@ -89,13 +96,30 @@ public partial class ChainWallet
         if (running != null || !opened || repair || page != ShowHistory || Receipts.SelectedItem is not Receipt { Incoming: true } row) return;
         ConcealMemo();
         string host = Host(allow);
-        if (allow && MessageBox.Show(Window.GetWindow(this),
-            $"Request this transaction from {host} once?\n\n{row.Id}\n\nThe server sees your IP and transaction ID. The memo is decrypted locally.",
-            "Read incoming memo", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+        if (allow)
+        {
+            pendingMemoReceipt = row;
+            pendingMemoHost = host;
+            MemoPrompt.Text = $"Request this transaction from {host} once? The server sees your IP and transaction ID. The memo is decrypted locally.";
+            MemoActions.Visibility = Visibility.Collapsed;
+            MemoConfirm.Visibility = Visibility.Visible;
+            CancelMemo.Focus();
             return;
-        if (!ReferenceEquals(Receipts.SelectedItem, row) || !opened || page != ShowHistory || host != Host(allow)) return;
-        await Send("memo", allow, receipt: row.Id);
+        }
+        await Send("memo", false, receipt: row.Id);
     }
+
+    async void ConfirmReadPublic(object sender, RoutedEventArgs e)
+    {
+        var row = pendingMemoReceipt;
+        var host = pendingMemoHost;
+        ConcealMemo();
+        if (running != null || !opened || repair || page != ShowHistory ||
+            row == null || !ReferenceEquals(Receipts.SelectedItem, row) || host != Host(true)) return;
+        await Send("memo", true, receipt: row.Id);
+    }
+
+    void CancelReadPublic(object sender, RoutedEventArgs e) => ConcealMemo();
 
     void DisplayMemo(JsonElement reply, string? receipt)
     {

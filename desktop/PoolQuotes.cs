@@ -116,7 +116,9 @@ public partial class Terminal
         var version = quoteVersion;
         if (string.IsNullOrEmpty(amount)) return "Enter the amount to quote.";
         if (Environment.TickCount64 < nextQuote) return "Wait two seconds between Jupiter quotes.";
-        from.Units(amount);
+        var units = from.Units(amount);
+        if (!ulong.TryParse(units, System.Globalization.NumberStyles.None, Inv, out var rawUnits) || rawUnits == 0)
+            throw new FormatException();
         nextQuote = Environment.TickCount64 + 2000;
         var quote = await data.QuotePool(from, to, amount, token);
         token.ThrowIfCancellationRequested();

@@ -30,6 +30,20 @@ public partial class Terminal
         File.WriteAllBytes(file, ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(legacy),
             "ZecClient/SwapHistory/1"u8.ToArray(), DataProtectionScope.CurrentUser));
         check(vault.Read().Single().Last is { Deposited: null, Paid: "0" }, "legacy receipt has no deposit amount");
+        // Persisted receipts remain readable if NTP steps the local clock backward.
+        var ahead = first with {
+            Created = DateTimeOffset.UtcNow.AddMinutes(10),
+            Last = first.Last! with { Updated = DateTimeOffset.UtcNow.AddMinutes(11) }
+        };
+        File.WriteAllBytes(file, ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(new[] { ahead }),
+            "ZecClient/SwapHistory/1"u8.ToArray(), DataProtectionScope.CurrentUser));
+        check(vault.Read().Single().Created == ahead.Created, "clock skew does not brick persisted receipts");
+        try
+        {
+            vault.Change(ahead, false, CancellationToken.None);
+            throw new InvalidOperationException("accepted future receipt on write");
+        }
+        catch (InvalidDataException) { }
         File.WriteAllBytes(file, stored);
         CloseTracking();
         check(pane.Report == null && pane.Deposit.Text == "" && pane.SavedRows.Children.Count == 0, "close clears lookup");

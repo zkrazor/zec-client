@@ -76,7 +76,8 @@ sealed partial class PublicData : IDisposable
     internal Task<JsonElement> Preview(Route request, string jwt, CancellationToken token)
         => Fetch(Near, request.Body(), token, jwt);
 
-    static long Number(JsonElement value) => long.Parse(value.ToString(), NumberStyles.None, Inv);
+    static long Number(JsonElement value) =>
+        long.TryParse(value.ToString(), NumberStyles.None, Inv, out var n) ? n : throw new InvalidDataException();
     static string Hash(JsonElement value)
     {
         var h = value.GetString()!;
@@ -100,7 +101,7 @@ sealed partial class PublicData : IDisposable
                 || !pools.TryAdd(name, Number(row.GetProperty("chainValueZat")))) throw new InvalidDataException();
         }
         if (!pools.ContainsKey("transparent") || pools.Values.Sum()!=supply) throw new InvalidDataException();
-        return new Snapshot(source, height, Hash(root.GetProperty("bestblockhash")), branch,
+        return new Snapshot(source, height, Hash(root.GetProperty("bestblockhash")), branch.ToLowerInvariant(),
             supply, pools, DateTimeOffset.UtcNow);
     }
 
@@ -144,15 +145,16 @@ sealed partial class PublicData : IDisposable
 
     static decimal Price(JsonElement value)
     {
-        var n = decimal.Parse(value.ToString(), NumberStyles.AllowDecimalPoint, Inv);
-        return n is > 0 and < 1000000000 ? n : throw new InvalidDataException();
+        if (!decimal.TryParse(value.ToString(), NumberStyles.AllowDecimalPoint, Inv, out var n) ||
+            n is < 0.00000001m or >= 1000000000m)
+            throw new InvalidDataException();
+        return n;
     }
 
     internal async Task<Market> ReadMarket(bool daily, CancellationToken token, bool directOnce = false)
     {
         // A direct exception covers only this pair of requests. Never retry on a different route.
         using var connection = replay ? null : CreateClient(null, !directOnce);
-        using var cancel = replay || directOnce ? default : token.Register(MarketRoute.Stop);
         int step = daily ? 86400 : 3600;
         var ticks = Fetch(Exchange+"candles?granularity="+step, null, token, connection: connection);
         var stats = Fetch(Exchange+"stats", null, token, connection: connection);

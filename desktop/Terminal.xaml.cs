@@ -97,6 +97,7 @@ public partial class Terminal : UserControl
         if (selected != 6 && Checkout != null) { StopGallery(); ClearCheckout(); }
         if (selected == 6 && book != null) ShowPortrait(Collectibles.SelectedItem as Collectible);
         if (selected != 2) { ClearOrder(); CloseTracking(); }
+        if (selected != 0) Cookie?.Clear();
         if (selected != 3) AddressInput?.Clear();
         for (int i=0; i<Pages.Children.Count; i++)
             Pages.Children[i].Visibility = i == selected ? Visibility.Visible : Visibility.Collapsed;
@@ -212,6 +213,13 @@ public partial class Terminal : UserControl
         PriceWatch.IsEnabled=false;
         var m=await data.ReadMarket(daily,token);
         token.ThrowIfCancellationRequested();
+        var change=(m.Price/m.Open-1)*100;
+        var position = m.High > m.Low ? (double)((m.Price-m.Low)/(m.High-m.Low)) : 0;
+        var first=m.Candles.Min(c=>c.Close);
+        var span=m.Candles.Max(c=>c.Close)-first;
+        var points=new PointCollection();
+        for(int i=0;i<m.Candles.Length;i++)
+            points.Add(new Point(960d*i/(m.Candles.Length-1),span==0?100:190-180*(double)((m.Candles[i].Close-first)/span)));
         market=m;
         PriceWatch.IsEnabled = true;
         dailyChart = daily;
@@ -221,18 +229,12 @@ public partial class Terminal : UserControl
         MonthRange.Foreground = (Brush)FindResource(daily ? "Ink" : "Text");
         PriceMeasure.Bind(m.Candles.Select(c=>c.Close).ToArray());
         Last.Text=m.Price.ToString("N2",Inv);
-        var change=(m.Price/m.Open-1)*100;
         Delta.Text=change.ToString("+0.00;-0.00;0.00",Inv)+"%";
         Delta.Foreground=change<0 ? Brushes.Salmon : Brushes.LightGreen;
         High.Text=m.High.ToString("N2",Inv);
-        PricePosition.Value = m.High > m.Low ? (double)((m.Price-m.Low)/(m.High-m.Low)) : 0;
+        PricePosition.Value = position;
         Low.Text=m.Low.ToString("N2",Inv);
         Volume.Text=m.Volume.ToString("N0",Inv)+" ZEC   /   24H VOLUME";
-        var first=m.Candles.Min(c=>c.Close);
-        var span=m.Candles.Max(c=>c.Close)-first;
-        var points=new PointCollection();
-        for(int i=0;i<m.Candles.Length;i++)
-            points.Add(new Point(960d*i/(m.Candles.Length-1),span==0?100:190-180*(double)((m.Candles[i].Close-first)/span)));
         Chart.Points=points;
         FillChart.Points=new PointCollection(points) { new Point(960,200), new Point(0,200) };
         ChartHint.Visibility=Visibility.Collapsed;
@@ -465,6 +467,10 @@ public partial class Terminal : UserControl
         StopWatching();
         pending?.Cancel();
         ResetPoolQuote();
+        StopGallery();
+        ClearCheckout();
+        savedItems.Clear();
+        CollectibleSearch.Clear();
         ClearOrder();
         PoolQuery.Clear();
         foreach (var field in new[] { Holding, Quantity, AddressInput, InvoiceTo, Due })

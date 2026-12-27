@@ -54,7 +54,7 @@ fn validate(response: &Value, dry: bool, key: &VerifyingKey) -> Option<Value> {
         || req["quoteWaitingTimeMs"] != 0
         || !req["appFees"].as_array()?.is_empty()
         || (dry && q.get("depositAddress").is_some())
-        || q.get("depositMemo").is_some()
+        || q.get("depositMemo").is_some_and(|v| !v.is_null())
         || [
             "referral",
             "virtualChainRecipient",
@@ -158,7 +158,10 @@ mod tests {
         response["signature"] = json!(format!("ed25519:{signature}"));
         assert!(verify_order(&response).is_none());
         let check = |item: &Value| validate(item, false, &key.verifying_key());
-        assert_eq!(check(&response), Some(terms));
+        assert_eq!(check(&response), Some(terms.clone()));
+        let mut with_null_memo = response.clone();
+        with_null_memo["quote"]["depositMemo"] = Value::Null;
+        assert_eq!(check(&with_null_memo), Some(terms));
         for field in [
             "depositAddress",
             "deadline",

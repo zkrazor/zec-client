@@ -185,9 +185,28 @@ public partial class ChainWallet : System.Windows.Controls.UserControl
         try
         {
             var bytes = Convert.FromHexString(data);
-            using var file = new FileStream(dialog.FileName, FileMode.CreateNew, FileAccess.Write);
-            file.Write(bytes);
-            file.Flush(true);
+            var dir = Path.GetDirectoryName(dialog.FileName);
+            if (string.IsNullOrEmpty(dir)) throw new IOException();
+            var temp = Path.Combine(dir, ".backup-" + Guid.NewGuid().ToString("N") + ".tmp");
+            bool moved = false;
+            try
+            {
+                using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    file.Write(bytes);
+                    file.Flush(true);
+                }
+                File.Move(temp, dialog.FileName, overwrite: true);
+                moved = true;
+            }
+            finally
+            {
+                if (!moved)
+                {
+                    try { File.Delete(temp); }
+                    catch (IOException) { }
+                }
+            }
             Notice.Text = "Encrypted backup saved. Verify it by restoring to a new profile.";
         }
         catch (Exception) { Notice.Text = "Cannot save here. Choose a new filename in a writable folder."; }
@@ -203,10 +222,7 @@ public partial class ChainWallet : System.Windows.Controls.UserControl
         if (main) start.ArgumentList.Add("--mainnet");
         if (session) start.ArgumentList.Add("--session");
         using var process = Process.Start(start) ?? throw new IOException();
-        using var cancel = token.Register(() =>
-        {
-            try { process.Kill(); } catch (InvalidOperationException) { }
-        });
+        using var cancel = token.Register(() => Inspector.SafeKill(process));
         async Task<JsonElement> Exchange(byte[] data)
         {
             try
@@ -216,8 +232,8 @@ public partial class ChainWallet : System.Windows.Controls.UserControl
                 await process.StandardInput.BaseStream.FlushAsync(token);
             }
             finally { CryptographicOperations.ZeroMemory(data); }
-            var line = await process.StandardOutput.ReadLineAsync(token);
-            if (line == null || line.Length > 80000) throw new InvalidDataException();
+            var line = await Inspector.ReadLineBoundedAsync(process.StandardOutput.BaseStream, 80000, token);
+            if (line == null) throw new InvalidDataException();
             return JsonSerializer.Deserialize<JsonElement>(line);
         }
         try
@@ -233,7 +249,7 @@ public partial class ChainWallet : System.Windows.Controls.UserControl
         }
         finally
         {
-            if (!process.HasExited) process.Kill();
+            Inspector.SafeKill(process);
         }
     }
 
@@ -249,7 +265,7 @@ public partial class ChainWallet : System.Windows.Controls.UserControl
             Notice.Text = "Use a local port between 1024 and 65535.";
             return null;
         }
-        if (op == "create" && Pass.Password != Repeat.Password)
+        if (op == "create" && !SecurePass.Equal(Pass, Repeat))
         {
             Notice.Text = "The two passphrases must match.";
             return null;
@@ -264,17 +280,46 @@ public partial class ChainWallet : System.Windows.Controls.UserControl
         Notice.Text = network ? $"Contacting {(allow ? PublicHost : "127.0.0.1:" + port)} for one action…" : "Working offline…";
         try
         {
-            var request = JsonSerializer.SerializeToUtf8Bytes(new {
-                op, profile = Profile.Text, port, backup, allowOnce = allow ? PublicHost : null,
-                password = op is "open" or "create" or "restore" ? Pass.Password : null,
-                recipient = op == "review" ? Destination.Text : null, amount,
-                purchase = op == "review" && invoice != null ? new {
-                    item = invoice.Item, listing = invoice.Listing, expires = invoice.Expires.ToUnixTimeSeconds()
-                } : null,
-                txid = op is "broadcast" or "retry" ? pendingId : op == "memo" ? receipt : null
-            });
+            byte[]? passUtf8 = op is "open" or "create" or "restore" ? SecurePass.ExtractUtf8(Pass) : null;
             Pass.Clear();
             Repeat.Clear();
+            byte[] request;
+            using (var ms = new MemoryStream())
+            {
+                try
+                {
+                    using (var writer = new Utf8JsonWriter(ms))
+                    {
+                        writer.WriteStartObject();
+                        writer.WriteString("op", op);
+                        writer.WriteString("profile", Profile.Text);
+                        writer.WriteNumber("port", port);
+                        if (backup != null) writer.WriteString("backup", backup); else writer.WriteNull("backup");
+                        if (allow) writer.WriteString("allowOnce", PublicHost); else writer.WriteNull("allowOnce");
+                        if (passUtf8 != null) writer.WriteString("password"u8, passUtf8); else writer.WriteNull("password");
+                        if (op == "review") writer.WriteString("recipient", Destination.Text); else writer.WriteNull("recipient");
+                        if (amount is ulong a) writer.WriteNumber("amount", a); else writer.WriteNull("amount");
+                        if (op == "review" && invoice != null)
+                        {
+                            writer.WriteStartObject("purchase");
+                            writer.WriteNumber("item", invoice.Item);
+                            writer.WriteNumber("listing", invoice.Listing);
+                            writer.WriteNumber("expires", invoice.Expires.ToUnixTimeSeconds());
+                            writer.WriteEndObject();
+                        }
+                        else writer.WriteNull("purchase");
+                        string? txidValue = op is "broadcast" or "retry" ? pendingId : op == "memo" ? receipt : null;
+                        if (txidValue != null) writer.WriteString("txid", txidValue); else writer.WriteNull("txid");
+                        writer.WriteEndObject();
+                    }
+                    request = ms.ToArray();
+                }
+                finally
+                {
+                    if (passUtf8 != null) CryptographicOperations.ZeroMemory(passUtf8);
+                    CryptographicOperations.ZeroMemory(ms.GetBuffer());
+                }
+            }
             JsonElement reply;
             try { reply = await Run(request, op == "review", timer.Token); }
             finally { CryptographicOperations.ZeroMemory(request); }

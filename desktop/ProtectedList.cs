@@ -27,14 +27,40 @@ sealed class ProtectedList<T>(string root, string name, byte[] purpose, int limi
     };
 
     readonly string file = Path.Combine(root, name);
+
+    static TResult RetryIo<TResult>(Func<TResult> action, CancellationToken token)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            try { return action(); }
+            catch (Exception ex) when (attempt < 6 &&
+                ex is (IOException or UnauthorizedAccessException) and not (FileNotFoundException or DirectoryNotFoundException))
+            {
+                Thread.Sleep(20 * (attempt + 1));
+            }
+        }
+    }
+
     internal List<T> Read()
     {
         if (!Path.IsPathFullyQualified(root)) throw new InvalidDataException();
-        if (!File.Exists(file)) return [];
-        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        if (stream.Length is <= 0 or > MaxBytes) throw new InvalidDataException();
-        var cipher = new byte[stream.Length];
-        stream.ReadExactly(cipher);
+        byte[] cipher;
+        try
+        {
+            cipher = RetryIo(() =>
+            {
+                using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                if (stream.Length is <= 0 or > MaxBytes) throw new InvalidDataException();
+                var raw = new byte[stream.Length];
+                stream.ReadExactly(raw);
+                return raw;
+            }, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return [];
+        }
         var bytes = ProtectedData.Unprotect(cipher, purpose, DataProtectionScope.CurrentUser);
         try
         {
@@ -52,8 +78,9 @@ sealed class ProtectedList<T>(string root, string name, byte[] purpose, int limi
         if (!Path.IsPathFullyQualified(root)) throw new InvalidDataException();
         token.ThrowIfCancellationRequested();
         Directory.CreateDirectory(root);
-        using var lease = new FileStream(file + ".lock", FileMode.OpenOrCreate, FileAccess.Write,
-            FileShare.None, 1, FileOptions.DeleteOnClose);
+        // Keep a persistent lock file so concurrent writers never collide with DeleteOnClose pending-delete.
+        using var lease = RetryIo(() => new FileStream(file + ".lock", FileMode.OpenOrCreate,
+            FileAccess.Write, FileShare.None, 1), token);
         var rows = Read();
         edit(rows);
         if (rows.Count > limit) throw new LocalListFullException();
@@ -66,6 +93,7 @@ sealed class ProtectedList<T>(string root, string name, byte[] purpose, int limi
         finally { CryptographicOperations.ZeroMemory(bytes); }
         if (cipher.Length > MaxBytes) throw new InvalidDataException();
         var next = file + "." + Guid.NewGuid().ToString("N");
+        bool moved = false;
         try
         {
             using (var stream = new FileStream(next, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -74,8 +102,16 @@ sealed class ProtectedList<T>(string root, string name, byte[] purpose, int limi
                 stream.Flush(true);
             }
             token.ThrowIfCancellationRequested();
-            File.Move(next, file, true);
+            RetryIo(() => { File.Move(next, file, true); return true; }, token);
+            moved = true;
         }
-        finally { File.Delete(next); }
+        finally
+        {
+            if (!moved)
+            {
+                try { File.Delete(next); }
+                catch (IOException) { }
+            }
+        }
     }
 }

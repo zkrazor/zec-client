@@ -37,6 +37,7 @@ public partial class Terminal
         await new ExternalSwap(Route.Create(0, false, "0.1", now), transparent, sol).ValidateInputs(token);
         await Reject(() => (request with { Recipient = Asset.Native.Example }).ValidateInputs(token), "shielded handoff");
         await Reject(() => (request with { Refund = route.From.Example }).ValidateInputs(token), "sample refund");
+        await Reject(() => (request with { Refund = PublicData.Token2022 }).ValidateInputs(token), "known Solana program");
         await Reject(() => (request with { Recipient = other }).ValidateInputs(token), "wrong receiver chain");
         await Reject(() => request.Verify(preview, token), "preview signature");
 
@@ -74,6 +75,12 @@ public partial class Terminal
         await Change("destinationAsset", "other");
         await Change("timestamp", now.AddMinutes(-3));
         await Change("deadline", now.AddMinutes(4));
+        await Change("timeWhenInactive", now.AddMinutes(4));
+        fields["timeWhenInactive"] = now.AddMinutes(10);
+        var shorter = await Read();
+        Require(shorter.EffectiveDeadline < route.Deadline && shorter.SendBy == shorter.EffectiveDeadline.AddMinutes(-5),
+            "earlier timeWhenInactive tightens SendBy");
+        fields.Remove("timeWhenInactive");
         await Change("amountIn", "1");
         await Change("minAmountOut", "12374999");
         await Change("refundFee", "-1");

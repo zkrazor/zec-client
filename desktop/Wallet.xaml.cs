@@ -45,8 +45,8 @@ public partial class Wallet : UserControl
         {
             if (closed) throw new OperationCanceledException();
             engine.Open();
-            return engine.Run("status", _ => throw new InvalidDataException());
         }
+        return engine.Run("status", _ => throw new InvalidDataException());
     }
 
     internal Task Connect() => Send("status", initial);
@@ -105,6 +105,7 @@ public partial class Wallet : UserControl
                     else
                     {
                         var fallback = await engine.Run("status", Progress);
+                        if (closed) return;
                         if (Value(fallback, "event") == "status") Apply(fallback);
                         else Damaged(Value(fallback, "reason"));
                         Message.Text = reason switch

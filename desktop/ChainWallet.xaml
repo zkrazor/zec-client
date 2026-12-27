@@ -207,6 +207,13 @@
           <Button Content="Public server once" Click="ReadPublic" Style="{StaticResource Small}" Margin="8,0,0,0"/>
          </WrapPanel>
         </StackPanel>
+        <StackPanel x:Name="MemoConfirm" Visibility="Collapsed" Margin="0,7,0,0">
+         <TextBlock x:Name="MemoPrompt" Style="{StaticResource Detail}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+         <WrapPanel>
+          <Button x:Name="ConfirmMemo" Content="Request memo once" Click="ConfirmReadPublic" Style="{StaticResource Small}"/>
+          <Button x:Name="CancelMemo" Content="Cancel" Click="CancelReadPublic" Style="{StaticResource Small}" Margin="8,0,0,0"/>
+         </WrapPanel>
+        </StackPanel>
         <StackPanel x:Name="MemoDisplay" Visibility="Collapsed">
          <DockPanel>
           <Button DockPanel.Dock="Right" Content="Hide memo" Click="HideMemo" Style="{StaticResource Small}"/>

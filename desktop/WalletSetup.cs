@@ -1,6 +1,8 @@
 using System;
+using System.Buffers;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Text;
 using System.Windows;
@@ -8,6 +10,68 @@ using System.Windows.Controls;
 using System.Windows.Media;
 
 namespace ZecClient;
+
+static class SecurePass
+{
+    static char[] Extract(PasswordBox box)
+    {
+        using var secure = box.SecurePassword;
+        int len = secure.Length;
+        if (len == 0) return [];
+        nint ptr = Marshal.SecureStringToGlobalAllocUnicode(secure);
+        try
+        {
+            var chars = new char[len];
+            Marshal.Copy(ptr, chars, 0, len);
+            return chars;
+        }
+        finally { Marshal.ZeroFreeGlobalAllocUnicode(ptr); }
+    }
+
+    internal static bool Equal(PasswordBox a, PasswordBox b)
+    {
+        var left = Extract(a);
+        var right = Extract(b);
+        try { return left.AsSpan().SequenceEqual(right); }
+        finally
+        {
+            Array.Clear(left);
+            Array.Clear(right);
+        }
+    }
+
+    internal static bool HasMinRunes(PasswordBox box, int min)
+    {
+        var chars = Extract(box);
+        try
+        {
+            ReadOnlySpan<char> trimmed = chars.AsSpan().Trim();
+            int count = 0;
+            while (!trimmed.IsEmpty)
+            {
+                var status = Rune.DecodeFromUtf16(trimmed, out _, out int consumed);
+                if (status != OperationStatus.Done && consumed <= 0) consumed = 1;
+                trimmed = trimmed[consumed..];
+                if (++count >= min) return true;
+            }
+            return false;
+        }
+        finally { Array.Clear(chars); }
+    }
+
+    internal static byte[] ExtractUtf8(PasswordBox box)
+    {
+        var chars = Extract(box);
+        try
+        {
+            if (chars.Length == 0) return [];
+            var bytes = new byte[Encoding.UTF8.GetByteCount(chars)];
+            Encoding.UTF8.GetBytes(chars, bytes);
+            return bytes;
+        }
+        finally { Array.Clear(chars); }
+    }
+}
 
 public partial class ChainWallet
 {
@@ -174,14 +238,14 @@ public partial class ChainWallet
             Profile.Focus();
             return false;
         }
-        if (Pass.Password.Trim().EnumerateRunes().Count() < 12)
+        if (!SecurePass.HasMinRunes(Pass, 12))
         {
             SecretError.Text = "Enter at least 12 characters.";
             SecretError.Visibility = Visibility.Visible;
             Pass.Focus();
             return false;
         }
-        if (mode == "Create" && Repeat.Password != Pass.Password)
+        if (mode == "Create" && !SecurePass.Equal(Repeat, Pass))
         {
             SecretError.Text = "Passphrases don’t match. Please retype the second one.";
             SecretError.Visibility = Visibility.Visible;

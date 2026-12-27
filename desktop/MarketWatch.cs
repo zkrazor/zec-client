@@ -77,10 +77,16 @@ public partial class Terminal
     async Task RefreshWatch()
     {
         watch.Stop();
-        if (pending != null || watching == "" || closed || !IsVisible ||
+        if (watching == "" || closed || !IsVisible ||
             Window.GetWindow(this)?.WindowState == WindowState.Minimized)
         {
             StopWatching();
+            return;
+        }
+        if (pending != null)
+        {
+            // Keep an unrelated user-initiated operation running; retry on the next tick.
+            watch.Start();
             return;
         }
         int version = watchVersion;

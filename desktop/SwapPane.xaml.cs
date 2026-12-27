@@ -102,7 +102,7 @@ public partial class SwapPane : UserControl
         if (terms.Active(now) && Environment.TickCount64 < cutoff)
         {
             var left = terms.SendBy - now;
-            Cutoff.Text = $"Send within {left.Minutes}:{left.Seconds:00}    /    Deposit deadline {terms.Swap.Route.Deadline:HH:mm:ss} UTC";
+            Cutoff.Text = $"Send within {left.Minutes}:{left.Seconds:00}    /    Deposit deadline {terms.EffectiveDeadline:HH:mm:ss} UTC";
             return true;
         }
         timer.Stop();
