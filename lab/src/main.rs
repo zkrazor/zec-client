@@ -200,6 +200,21 @@ impl Client {
     }
 }
 
+fn should_poison_lab(line: &str, error: &Failure) -> bool {
+    matches!(
+        error,
+        Failure::Journal(
+            Error::Interrupted
+                | Error::Corrupt
+                | Error::Storage
+                | Error::Proof
+                | Error::Verify
+                | Error::Sign
+        ) | Failure::InvalidBlock
+            | Failure::Storage
+    ) && !matches!(line.split_ascii_whitespace().next(), Some("open" | "new"))
+}
+
 fn main() {
     let args: Vec<_> = env::args().skip(1).collect();
     if args == ["--version"] {
@@ -240,19 +255,7 @@ fn main() {
             Ok(result) => emit(result),
             Err(e) => {
                 failed = true;
-                if matches!(
-                    e,
-                    Failure::Journal(
-                        Error::Interrupted
-                            | Error::Corrupt
-                            | Error::Storage
-                            | Error::Proof
-                            | Error::Verify
-                            | Error::Sign
-                    ) | Failure::InvalidBlock
-                        | Failure::Storage
-                ) && !line.starts_with("open ")
-                {
+                if should_poison_lab(&line, &e) {
                     client.lab = Err(e.clone());
                 }
                 emit(failure(e))
@@ -261,5 +264,31 @@ fn main() {
     }
     if failed {
         std::process::exit(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_and_new_failures_do_not_poison_active_session() {
+        for line in ["open 999", " open 999\n", "\topen\t999", "new", "  new\r\n"] {
+            assert!(!should_poison_lab(line, &Failure::Storage), "{line:?}");
+            assert!(
+                !should_poison_lab(line, &Failure::Journal(Error::Corrupt)),
+                "{line:?}"
+            );
+        }
+        assert!(should_poison_lab("confirm", &Failure::Storage));
+        assert!(should_poison_lab("rescan", &Failure::InvalidBlock));
+        assert!(should_poison_lab(
+            "approve 00",
+            &Failure::Journal(Error::Corrupt)
+        ));
+        assert!(!should_poison_lab(
+            "approve 00",
+            &Failure::Payment(Refusal::Request)
+        ));
     }
 }
