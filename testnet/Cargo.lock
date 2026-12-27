@@ -3770,7 +3770,10 @@ dependencies = [
  "pczt",
  "serde",
  "serde_json",
+ "zcash_address",
  "zcash_keys",
+ "zcash_note_encryption",
+ "zcash_primitives",
  "zcash_protocol",
  "zec-core",
 ]

@@ -22,6 +22,9 @@ serde_json = {version = "=1.0.157", optional = true}
 orchard = {version = "=0.17.0", default-features = false}
 pczt = {version = "=0.11.0", features = ["io-finalizer"]}
 serde = {version = "1", features = ["derive"]}
+zcash_address = "=0.15.1"
 zcash_keys = {version = "=0.18.1", features = ["orchard"]}
+zcash_note_encryption = "=0.5.1"
+zcash_primitives = {version = "=0.32.1", default-features = false}
 zcash_protocol = "=0.12.1"
 zec-core = {path = "../policy"}

@@ -4,11 +4,28 @@
 #[cfg(feature = "json")]
 pub mod json;
 
+use orchard::{
+    Note,
+    bundle::BundleVersion,
+    note::{ExtractedNoteCommitment, NoteVersion, Rho},
+    note_encryption::{IronwoodDomain, IronwoodNoteEncryption},
+    primitives::redpallas,
+    value::ValueCommitment,
+};
 pub use pczt::Pczt;
+use pczt::roles::verifier::{OrchardError, Verifier};
 use serde::{Deserialize, Serialize};
+use zcash_address::unified::Typecode;
 use zcash_keys::address::UnifiedAddress;
+use zcash_note_encryption::Domain;
+use zcash_primitives::transaction::{EffectsOnly, TransactionData, TxVersion, txid::to_txid};
 pub use zcash_protocol::consensus::Network;
-use zcash_protocol::consensus::{BranchId, NetworkConstants, Parameters, default_tx_expiry_delta};
+use zcash_protocol::{
+    consensus::{BranchId, NetworkConstants, Parameters, default_tx_expiry_delta},
+    constants::V7_VERSION_GROUP_ID,
+    memo::MemoBytes,
+    value::ZatBalance,
+};
 pub use zec_core::review::{Intent, Output, Refusal, Request};
 
 /// Maximum fee in zatoshis, even if the caller supplies a higher limit.
@@ -58,11 +75,19 @@ pub fn receiver(net: Network, recipient: &str) -> Result<orchard::Address, &'sta
     if ua.has_transparent()
         || ua.has_sapling()
         || !ua.unknown().is_empty()
-        || ua.encode(&net) != recipient
+        || ua.expiry_height().is_some()
+        || ua.expiry_time().is_some()
     {
         return Err("use a canonical Orchard-only unified address");
     }
-    ua.orchard().copied().ok_or("no shielded receiver")
+    let pruned = ua
+        .prune_retaining(&[Typecode::ORCHARD])
+        .map_err(|_| "use a canonical Orchard-only unified address")?
+        .ok_or("no shielded receiver")?;
+    if pruned.encode(&net) != recipient {
+        return Err("use a canonical Orchard-only unified address");
+    }
+    pruned.orchard().copied().ok_or("no shielded receiver")
 }
 
 /// Trusted context for one proposal. Amounts are integer zatoshis. The wallet
@@ -90,7 +115,11 @@ impl Expected<'_> {
         {
             return Err(Refusal::Network);
         }
-        if *meta.tx_version() != 7 {
+        if *meta.tx_version() != 7
+            || *meta.version_group_id() != V7_VERSION_GROUP_ID
+            || *meta.tx_modifiable() != 0
+            || meta.fallback_lock_time().is_some_and(|t| t != 0)
+        {
             return Err(Refusal::InvalidProposal);
         }
         let expiry = *meta.expiry_height();
@@ -106,7 +135,10 @@ impl Expected<'_> {
                 && t.pq_outputs().is_empty()
                 && proposal.sapling().outputs().is_empty()
                 && proposal.sapling().spends().is_empty()
-                && proposal.orchard().actions().is_empty())
+                && *proposal.sapling().value_sum() == 0
+                && proposal.orchard().actions().is_empty()
+                && *proposal.orchard().value_sum() == (0, false)
+                && proposal.orchard().zkproof().is_none())
             || pool.actions().len() != 2
         {
             return Err(Refusal::ExtraEffect);
@@ -128,26 +160,8 @@ impl Expected<'_> {
                 return Err(Refusal::WrongInput);
             }
         }
-        let mut outputs = [Output {
-            receiver: [0; 43],
-            value: 0,
-        }; 2];
-        for (dst, action) in outputs.iter_mut().zip(pool.actions()) {
-            let spend = action.spend();
-            if spend.dummy_sk().is_some() {
-                return Err(Refusal::InvalidProposal);
-            }
-            // IO finalization signs padding. Exactly the wallet's chosen notes
-            // must still require signatures at the unsigned review boundary.
-            let selected = self.nullifiers.contains(spend.nullifier());
-            if selected == spend.spend_auth_sig().is_some() {
-                return Err(Refusal::WrongInput);
-            }
-            let o = action.output();
-            dst.receiver = o.recipient().ok_or(Refusal::InvalidProposal)?;
-            dst.value = o.value().ok_or(Refusal::InvalidProposal)?;
-        }
-        let fee = meta.fee().ok_or(Refusal::InvalidProposal)?.into_u64();
+        let fee_zats = meta.fee().ok_or(Refusal::InvalidProposal)?;
+        let fee = fee_zats.into_u64();
         // A single shielded pool funds both outputs and the entire fee.
         if self.fee != fee || fee > MAX_FEE || *pool.value_sum() != (fee, false) {
             return Err(Refusal::Fee);
@@ -156,14 +170,148 @@ impl Expected<'_> {
         if payee.to_raw_address_bytes() != self.intent.request.payee {
             return Err(Refusal::Receiver);
         }
+        let mut outputs = [Output {
+            receiver: [0; 43],
+            value: 0,
+        }; 2];
+        let mut txid = None;
+        let verifier = Verifier::new(proposal.clone()).map_err(|_| Refusal::InvalidProposal)?;
+        verifier
+            .with_ironwood(|bundle| {
+                if bundle.zkproof().is_some()
+                    || *bundle.bundle_version() != BundleVersion::ironwood_v3()
+                    || *bundle.flags() != BundleVersion::ironwood_v3().default_flags()
+                {
+                    return Err(OrchardError::Custom(Refusal::InvalidProposal));
+                }
+                if bundle.anchor().map(|a| a.to_bytes()) != Some(self.anchor) {
+                    return Err(OrchardError::Custom(Refusal::WrongInput));
+                }
+                let bsk = bundle
+                    .bsk()
+                    .as_ref()
+                    .ok_or(OrchardError::Custom(Refusal::InvalidProposal))?;
+                let bvk_expected = (bundle
+                    .actions()
+                    .iter()
+                    .map(|a| a.cv_net())
+                    .sum::<ValueCommitment>()
+                    - ValueCommitment::derive_public(*bundle.value_sum()))
+                .to_bytes();
+                let bvk_from_bsk: [u8; 32] = (&redpallas::VerificationKey::from(bsk)).into();
+                if bvk_from_bsk != bvk_expected {
+                    return Err(OrchardError::Custom(Refusal::InvalidProposal));
+                }
+                let mut spend_total: u64 = 0;
+                for (dst, action) in outputs.iter_mut().zip(bundle.actions()) {
+                    let spend = action.spend();
+                    if spend.dummy_sk().is_some() {
+                        return Err(OrchardError::Custom(Refusal::InvalidProposal));
+                    }
+                    // IO finalization signs padding. Exactly the wallet's chosen notes
+                    // must still require signatures at the unsigned review boundary.
+                    let selected = self.nullifiers.contains(&spend.nullifier().to_bytes());
+                    if selected == spend.spend_auth_sig().is_some() {
+                        return Err(OrchardError::Custom(Refusal::WrongInput));
+                    }
+                    let spend_value = spend
+                        .value()
+                        .ok_or(OrchardError::Custom(Refusal::WrongInput))?
+                        .inner();
+                    if !selected {
+                        if spend_value != 0 {
+                            return Err(OrchardError::Custom(Refusal::WrongInput));
+                        }
+                    } else {
+                        spend_total = spend_total
+                            .checked_add(spend_value)
+                            .ok_or(OrchardError::Custom(Refusal::Funding))?;
+                    }
+                    let o = action.output();
+                    let recipient = o
+                        .recipient()
+                        .ok_or(OrchardError::Custom(Refusal::InvalidProposal))?;
+                    let value = o
+                        .value()
+                        .ok_or(OrchardError::Custom(Refusal::InvalidProposal))?;
+                    let rseed = o
+                        .rseed()
+                        .ok_or(OrchardError::Custom(Refusal::InvalidProposal))?;
+                    if let Some(addr) = o.user_address()
+                        && receiver(self.network, addr).ok() != Some(recipient)
+                    {
+                        return Err(OrchardError::Custom(Refusal::Receiver));
+                    }
+                    action
+                        .verify_cv_net()
+                        .map_err(|_| OrchardError::Custom(Refusal::InvalidProposal))?;
+                    let rho = Rho::from_bytes(&spend.nullifier().to_bytes())
+                        .into_option()
+                        .ok_or(OrchardError::Custom(Refusal::InvalidProposal))?;
+                    let note = Note::from_parts(recipient, value, rho, rseed, NoteVersion::V3)
+                        .into_option()
+                        .ok_or(OrchardError::Custom(Refusal::InvalidProposal))?;
+                    if ExtractedNoteCommitment::from(note.commitment()) != *o.cmx() {
+                        return Err(OrchardError::Custom(Refusal::InvalidProposal));
+                    }
+                    let enc =
+                        IronwoodNoteEncryption::new(None, note, MemoBytes::empty().into_bytes());
+                    let encrypted = o.encrypted_note();
+                    if IronwoodDomain::epk_bytes(enc.epk()).0 != encrypted.epk_bytes
+                        || enc.encrypt_note_plaintext().0 != encrypted.enc_ciphertext.0
+                    {
+                        return Err(OrchardError::Custom(Refusal::InvalidProposal));
+                    }
+                    dst.receiver = recipient.to_raw_address_bytes();
+                    dst.value = value.inner();
+                }
+                if spend_total != self.intent.funds {
+                    return Err(OrchardError::Custom(Refusal::Funding));
+                }
+                let ironwood = bundle
+                    .extract_effects::<ZatBalance>()
+                    .map_err(|_| OrchardError::Custom(Refusal::InvalidProposal))?
+                    .map(|b| {
+                        b.map_authorization_with_anchor(
+                            &mut (),
+                            |_, _| None,
+                            |_, _, sig| sig,
+                            |_, auth| auth,
+                        )
+                    });
+                let tx_data = TransactionData::<EffectsOnly>::from_parts_v7(
+                    branch,
+                    0,
+                    expiry.into(),
+                    ZatBalance::zero(),
+                    |_| None,
+                    meta.zip233_amount(),
+                    fee_zats,
+                    None,
+                    None,
+                    None,
+                    ironwood,
+                )
+                .map_err(|_| OrchardError::Custom(Refusal::InvalidProposal))?;
+                let digests = tx_data
+                    .txid_digests(&())
+                    .map_err(|_| OrchardError::Custom(Refusal::InvalidProposal))?;
+                txid = Some(
+                    to_txid(TxVersion::V7, branch, &digests)
+                        .ok_or(OrchardError::Custom(Refusal::InvalidProposal))?
+                        .to_string(),
+                );
+                Ok(())
+            })
+            .map_err(|err| match err {
+                OrchardError::Custom(reason) => reason,
+                _ => Refusal::InvalidProposal,
+            })?;
         let effects = self.intent.check(fee, &outputs)?;
         Ok(Review {
             purchase: None,
             network: chain(self.network).into(),
-            txid: proposal
-                .txid()
-                .map_err(|_| Refusal::InvalidProposal)?
-                .to_string(),
+            txid: txid.ok_or(Refusal::InvalidProposal)?,
             recipient: self.recipient.into(),
             amount: effects.payment,
             change: effects.change,
@@ -172,5 +320,71 @@ impl Expected<'_> {
             expiry,
             inputs: self.nullifiers.len(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orchard::keys::{FullViewingKey, Scope, SpendingKey};
+    use zcash_address::unified::{Address, Encoding, MetadataItem, Receiver, Revision, Uitem};
+
+    #[test]
+    fn receiver_rejects_expiring_and_metadata_unified_addresses() {
+        let sk = SpendingKey::from_bytes([7; 32]).unwrap();
+        let orchard = FullViewingKey::from(&sk).address_at(0u32, Scope::External);
+        let raw = orchard.to_raw_address_bytes();
+
+        for net in [Network::MainNetwork, Network::TestNetwork] {
+            let net_type = net.network_type();
+            let canonical =
+                Address::try_from_items(Revision::R0, vec![Uitem::Data(Receiver::Orchard(raw))])
+                    .unwrap()
+                    .encode(&net_type);
+            assert_eq!(receiver(net, &canonical), Ok(orchard));
+
+            let with_height = Address::try_from_items(
+                Revision::R2,
+                vec![
+                    Uitem::Data(Receiver::Orchard(raw)),
+                    Uitem::Metadata(MetadataItem::ExpiryHeight(4_800_000)),
+                ],
+            )
+            .unwrap()
+            .encode(&net_type);
+            assert!(receiver(net, &with_height).is_err());
+
+            let with_time = Address::try_from_items(
+                Revision::R2,
+                vec![
+                    Uitem::Data(Receiver::Orchard(raw)),
+                    Uitem::Metadata(MetadataItem::ExpiryTime(1_800_000_000)),
+                ],
+            )
+            .unwrap()
+            .encode(&net_type);
+            assert!(receiver(net, &with_time).is_err());
+
+            let r2_without_meta =
+                Address::try_from_items(Revision::R2, vec![Uitem::Data(Receiver::Orchard(raw))])
+                    .unwrap()
+                    .encode(&net_type);
+            assert_ne!(r2_without_meta, canonical);
+            assert!(receiver(net, &r2_without_meta).is_err());
+
+            let with_should_meta = Address::try_from_items(
+                Revision::R2,
+                vec![
+                    Uitem::Data(Receiver::Orchard(raw)),
+                    Uitem::Metadata(MetadataItem::Unknown {
+                        typecode: 0xC0,
+                        data: vec![1, 2],
+                    }),
+                ],
+            )
+            .unwrap()
+            .encode(&net_type);
+            assert!(receiver(net, &with_should_meta).is_err());
+        }
     }
 }
